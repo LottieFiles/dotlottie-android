@@ -51,6 +51,12 @@ import kotlinx.coroutines.SupervisorJob
 
 private val cleanupScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+/**
+ * A bitmap can only be created when both dimensions are non-zero; a layout with a
+ * single zero dimension (e.g. w x 0) would make Bitmap.createBitmap throw.
+ */
+internal fun hasDrawableSize(width: UInt, height: UInt): Boolean = width > 0u && height > 0u
+
 @OptIn(InternalDotLottieApi::class, ExperimentalCoroutinesApi::class)
 @Composable
 fun DotLottieAnimation(
@@ -294,7 +300,7 @@ fun DotLottieAnimation(
     }
 
     LaunchedEffect(_width, _height) {
-        if (dlPlayer.isLoaded() && (_height != 0u || _width != 0u)) {
+        if (dlPlayer.isLoaded() && hasDrawableSize(_width, _height)) {
             // Skip if already at the correct size (avoids destroying the buffer init() just populated)
             val currentBmp = bitmap
             if (currentBmp != null && !currentBmp.isRecycled
