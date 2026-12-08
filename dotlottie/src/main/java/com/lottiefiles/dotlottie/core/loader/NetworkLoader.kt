@@ -29,25 +29,7 @@ class NetworkLoader(context: Context, private val url: String) : AbstractLoader(
         }
     }
 
-    private fun fromCache(): DotLottieContent? {
-        return if (url.endsWith(".json")) {
-            val cacheFile = File(context.cacheDir, "${url.hashCode()}.json")
-            val cached = if (cacheFile.exists()) cacheFile.readText() else null
-            if (cached != null) {
-                DotLottieContent.Json(cached)
-            } else {
-                null
-            }
-        } else {
-            val cacheFile = File(context.cacheDir, "${url.hashCode()}.bytes")
-            val cached = if (cacheFile.exists()) cacheFile.readBytes() else null
-            if (cached != null) {
-                DotLottieContent.Binary(cached)
-            } else {
-                null
-            }
-        }
-    }
+    private fun fromCache(): DotLottieContent? = readCachedContent(context.cacheDir, url)
 
     override suspend fun loadInternal(): DotLottieContent {
         try {
@@ -96,4 +78,16 @@ class NetworkLoader(context: Context, private val url: String) : AbstractLoader(
             throw e
         }
     }
+}
+
+internal fun readCachedContent(cacheDir: File, url: String): DotLottieContent? {
+    val jsonFile = File(cacheDir, "${url.hashCode()}.json")
+    if (jsonFile.exists()) {
+        return DotLottieContent.Json(jsonFile.readText())
+    }
+    val bytesFile = File(cacheDir, "${url.hashCode()}.bytes")
+    if (bytesFile.exists()) {
+        return DotLottieContent.Binary(bytesFile.readBytes())
+    }
+    return null
 }
