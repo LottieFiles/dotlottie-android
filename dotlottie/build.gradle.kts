@@ -173,4 +173,6 @@ dependencies {
         exclude(group = "com.squareup.okhttp3", module = "logging-interceptor")
         exclude(group = "com.squareup.okhttp3", module = "okhttp-urlconnection")
     }
+
+    testImplementation(libs.junit)
 }
