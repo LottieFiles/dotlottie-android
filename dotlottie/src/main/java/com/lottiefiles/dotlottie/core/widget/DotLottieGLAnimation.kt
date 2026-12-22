@@ -402,11 +402,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
             loopCount = attrLoopCount
         )
 
-        dlPlayer = if (attrThreads != null) {
-            DotLottiePlayer.withThreads(config, attrThreads!!)
-        } else {
-            DotLottiePlayer(config)
-        }
+        dlPlayer = DotLottiePlayer.create(config, attrThreads)
         dlConfig = config
         initialized = true
 
@@ -535,7 +531,8 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         var event = player.pollEvent()
         while (event != null) {
             val e = event
-            post { dispatchPlayerEvent(e, eventListeners) }
+            val loadError = player.lastLoadError
+            post { dispatchPlayerEvent(e, eventListeners, loadError = loadError) }
             event = player.pollEvent()
         }
 
@@ -999,14 +996,6 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     /** Returns the state machine status, e.g. "Running" or "Stopped". */
     fun stateMachineStatus(): String? {
         return dlPlayer?.stateMachineStatus()
-    }
-
-    /**
-     * Forces the state machine into [state], skipping transitions and guards. With [immediate],
-     * the state's pipeline runs right away instead of on the next tick or input change.
-     */
-    fun stateMachineOverrideCurrentState(state: String, immediate: Boolean = false): Boolean {
-        return dlPlayer?.stateMachineOverrideCurrentState(state, immediate) ?: false
     }
 
     /** Puts an input back to the initial value from the state machine definition. */

@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.View
 import androidx.activity.ComponentActivity
 import com.lottiefiles.dotlottie.core.model.Config
+import com.dotlottie.dlplayer.DotLottiePlayer
 import com.dotlottie.dlplayer.Mode
 import com.lottiefiles.dotlottie.core.util.DotLottieEventListener
 import com.lottiefiles.dotlottie.core.util.DotLottieSource
@@ -81,6 +82,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The renderer is shared by every animation, so set its thread count before the first one.
+        DotLottiePlayer.setThreads(4u)
         setContentView(binding.root)
 
         val config = Config.Builder()
@@ -92,7 +95,6 @@ class MainActivity : ComponentActivity() {
 //            .source(DotLottieSource.Url("https://lottiefiles-mobile-templates.s3.amazonaws.com/ar-stickers/swag_sticker_piggy.lottie"))
             .playMode(Mode.FORWARD)
             .useFrameInterpolation(true)
-            .threads(6u)
             .build()
 
         binding.dotLottieView.load(config)

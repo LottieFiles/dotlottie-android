@@ -282,32 +282,27 @@ dotLottieAnimationView.stateMachineStop()
 
 ### Multi-threading Support
 
-DotLottie Android supports multi-threaded rendering for improved performance. You can specify the number of threads to use for rendering:
-
-#### Traditional UI
-
-```kotlin
-val config = Config.Builder()
-    .source(DotLottieSource.Asset("animation.lottie"))
-    .threads(6u) // Use 6 threads for rendering
-    .autoplay(true)
-    .loop(true)
-    .build()
-
-dotLottieAnimationView.load(config)
-```
-
-#### Jetpack Compose
+DotLottie Android can render on worker threads. The renderer is shared by every animation in the
+process, so the thread count is one setting for the whole app. Set it once, before the first
+animation is created, for example in `Application.onCreate()`:
 
 ```kotlin
-DotLottieAnimation(
-    source = DotLottieSource.Asset("animation.lottie"),
-    threads = 6u, // Use 6 threads for rendering
-    autoplay = true,
-    loop = true,
-    modifier = Modifier.size(300.dp)
-)
+import com.dotlottie.dlplayer.DotLottiePlayer
+
+DotLottiePlayer.setThreads(4u) // 0, the default, renders on the calling thread
 ```
+
+`setThreads` returns `false` if animations already exist and run on a different count.
+
+The `threads` parameter of the composables, the `dotLottie_threads` XML attribute and
+`Config.Builder.threads()` set the same shared value, so they only take effect on the first
+animation. Prefer `DotLottiePlayer.setThreads()`.
+
+### SIMD
+
+The bundled native library renders with NEON on `arm64-v8a` and `armeabi-v7a`. On `armeabi-v7a`
+NEON is detected at runtime, so devices without it still work. `x86` and `x86_64` use the scalar
+renderer.
 
 ## Theme Support
 
@@ -373,7 +368,7 @@ loading an animation that contains audio.
 
 #### Performance
 
-- `threads(UInt)` (Config.Builder): Sets the number of rendering threads for improved performance.
+- `DotLottiePlayer.setThreads(UInt)`: Sets the number of rendering threads for every animation in the process. Call it before the first animation is created.
 
 #### Theming
 
@@ -411,7 +406,6 @@ loading an animation that contains audio.
 - `getStateMachine(String)`: Returns the definition of a state machine in the loaded .lottie.
 - `stateMachineGetInputs()`: Returns every input name mapped to its type.
 - `stateMachineResetInput(String)`: Puts an input back to its initial value.
-- `stateMachineOverrideCurrentState(String, Boolean)`: Forces the state machine into a state, skipping transitions and guards.
 - `addStateMachineEventListener(StateMachineEventListener)`: Adds a listener for state machine events.
 
 #### Events
@@ -464,6 +458,17 @@ private val eventListener = object : DotLottieEventListener {
 }
 ```
 
+When the player rejects an animation, `onLoadError(error: Throwable)` receives a
+`DotLottieLoadException`. Its `error` says why, for example `INVALID_ARCHIVE` (not a readable
+`.lottie` file), `ANIMATION_NOT_FOUND` (no animation with that id) or `INVALID_ANIMATION` (not valid
+Lottie JSON):
+
+```kotlin
+override fun onLoadError(error: Throwable) {
+    if (error is DotLottieLoadException) Log.e(TAG, "load failed: ${error.error}")
+}
+```
+
 Attach the listener to the component:
 
 ```kotlin
@@ -508,6 +513,7 @@ dotlottieRust {
         "tvg-ttf",                // TrueType font support
         "tvg-lottie-expressions", // Lottie expression evaluation
         "tvg-threads",            // multi-threaded rendering
+        "tvg-simd",               // NEON kernels on arm64-v8a and armeabi-v7a
         "audio",                  // audio layers (MP3)
         "audio-wav",              // WAV audio decoding
         "audio-flac",             // FLAC audio decoding
@@ -547,6 +553,7 @@ Built `.so` files are written to `dotlottie/src/main/jniLibs/` and the C header 
 | `tvg-ttf` | TrueType font rendering | included |
 | `tvg-lottie-expressions` | Lottie expression evaluation | included |
 | `tvg-threads` | Multi-threaded rendering | included |
+| `tvg-simd` | NEON kernels on `arm64-v8a` and `armeabi-v7a` | included |
 
 > **Note:** `tvg`, `tvg-sw`, and `c_api` are always compiled in and cannot be removed.
 

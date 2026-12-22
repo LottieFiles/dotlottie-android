@@ -1,5 +1,7 @@
 package com.lottiefiles.dotlottie.core.util
 
+import com.dotlottie.dlplayer.DotLottieError
+import com.dotlottie.dlplayer.DotLottieLoadException
 import com.dotlottie.dlplayer.DotLottiePlayer
 import com.dotlottie.dlplayer.DotLottiePlayerEvent
 import com.dotlottie.dlplayer.StateMachinePlayerEvent
@@ -8,11 +10,13 @@ import com.dotlottie.dlplayer.StateMachinePlayerEvent
  * Dispatches a [DotLottiePlayerEvent] to event listeners.
  *
  * @param onStateChange optional callback for state transitions (used by Compose controller)
+ * @param loadError why the load failed, for a [DotLottiePlayerEvent.LoadError]
  */
 fun dispatchPlayerEvent(
     event: DotLottiePlayerEvent,
     eventListeners: List<DotLottieEventListener>,
     onStateChange: ((DotLottiePlayerEvent) -> Unit)? = null,
+    loadError: DotLottieError? = null,
 ) {
     onStateChange?.invoke(event)
     when (event) {
@@ -21,7 +25,7 @@ fun dispatchPlayerEvent(
         is DotLottiePlayerEvent.LoadError ->
             eventListeners.forEach { listener ->
                 listener.onLoadError()
-                listener.onLoadError(Throwable("Load error occurred"))
+                listener.onLoadError(DotLottieLoadException(loadError ?: DotLottieError.UNKNOWN))
             }
         is DotLottiePlayerEvent.Play ->
             eventListeners.forEach(DotLottieEventListener::onPlay)
@@ -100,7 +104,7 @@ fun pollAndDispatchAllEvents(
 ) {
     var event = player.pollEvent()
     while (event != null) {
-        dispatchPlayerEvent(event, eventListeners, onStateChange)
+        dispatchPlayerEvent(event, eventListeners, onStateChange, player.lastLoadError)
         event = player.pollEvent()
     }
 

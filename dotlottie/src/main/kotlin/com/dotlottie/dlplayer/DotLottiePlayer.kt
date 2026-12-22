@@ -31,20 +31,22 @@ class DotLottiePlayer {
     private var lastPlayerFrameTimeNanos: Long = 0
     private var lastStateMachineFrameTimeNanos: Long = 0
 
+    /**
+     * Why the last `load*` call failed, or null if it succeeded or nothing was loaded yet.
+     * Listeners receive it in [DotLottieLoadException.error].
+     */
+    @Volatile
+    var lastLoadError: DotLottieError? = null
+        private set
+
     constructor(config: Config) {
         this.currentConfig = config
-        nativePtr = createPlayerWithConfig(0, config)
+        nativePtr = createPlayerWithConfig(config)
     }
 
-    private constructor(config: Config, threads: UInt) {
-        this.currentConfig = config
-        nativePtr = createPlayerWithConfig(threads.toInt(), config)
-    }
-
-    private fun createPlayerWithConfig(threads: Int, config: Config): Long {
+    private fun createPlayerWithConfig(config: Config): Long {
         val hasSegment = config.segment.size >= 2
         return JNI.nativeNewPlayerWithConfig(
-            threads,
             config.mode.value,
             config.speed,
             config.loopAnimation,
@@ -65,25 +67,27 @@ class DotLottiePlayer {
 
     // ==================== Loading ====================
 
-    fun loadAnimationData(data: String): Boolean {
-        val result = JNI.nativeLoadAnimationData(nativePtr, data)
+    // Each load returns false on failure and leaves the reason in [lastLoadError].
+
+    private fun loaded(result: Int): Boolean {
+        lastLoadError = DotLottieError.fromCode(result)
         return result == 0
     }
 
-    fun loadAnimationPath(path: String): Boolean {
-        val result = JNI.nativeLoadAnimationPath(nativePtr, path)
-        return result == 0
-    }
+    /** Loads Lottie JSON. Set a render target first. */
+    fun loadAnimationData(data: String): Boolean =
+        loaded(JNI.nativeLoadAnimationData(nativePtr, data))
 
-    fun loadAnimation(id: String): Boolean {
-        val result = JNI.nativeLoadAnimation(nativePtr, id)
-        return result == 0
-    }
+    fun loadAnimationPath(path: String): Boolean =
+        loaded(JNI.nativeLoadAnimationPath(nativePtr, path))
 
-    fun loadDotlottieData(data: ByteArray): Boolean {
-        val result = JNI.nativeLoadDotLottieData(nativePtr, data)
-        return result == 0
-    }
+    /** Switches to another animation of the loaded .lottie file. */
+    fun loadAnimation(id: String): Boolean =
+        loaded(JNI.nativeLoadAnimation(nativePtr, id))
+
+    /** Loads a .lottie file. Set a render target first. */
+    fun loadDotlottieData(data: ByteArray): Boolean =
+        loaded(JNI.nativeLoadDotLottieData(nativePtr, data))
 
     /**
      * Sets the resolver for assets the player cannot load itself (remote URLs, external paths).
@@ -196,8 +200,15 @@ class DotLottiePlayer {
         }
     }
 
-    fun setSwTarget(bufferPtr: Long, width: UInt, height: UInt): Boolean {
-        val result = JNI.nativeSetSwTarget(nativePtr, bufferPtr, width.toInt(), height.toInt())
+    /**
+     * Renders into the pixels at [bufferPtr], which must stay valid until the next call or
+     * [destroy]. [stride] is the number of pixels from the start of one row to the next: for a
+     * Bitmap that is `rowBytes / 4`.
+     */
+    fun setSwTarget(bufferPtr: Long, width: UInt, height: UInt, stride: UInt = width): Boolean {
+        val result = JNI.nativeSetSwTarget(
+            nativePtr, bufferPtr, stride.toInt(), width.toInt(), height.toInt()
+        )
         return result == 0
     }
 
@@ -693,15 +704,6 @@ class DotLottiePlayer {
         return JNI.nativeStateMachineStatus(stateMachinePtr)
     }
 
-    /**
-     * Forces the state machine into [state], skipping transitions and guards. With [immediate],
-     * the state's pipeline runs right away instead of on the next tick or input change.
-     */
-    fun stateMachineOverrideCurrentState(state: String, immediate: Boolean = false): Boolean {
-        if (stateMachinePtr == 0L) return false
-        return JNI.nativeStateMachineOverrideCurrentState(stateMachinePtr, state, immediate) == 0
-    }
-
     /** Puts an input back to the initial value from the state machine definition. */
     fun stateMachineResetInput(key: String): Boolean {
         if (stateMachinePtr == 0L) return false
@@ -789,12 +791,42 @@ class DotLottiePlayer {
     }
 
     companion object {
+        private const val TAG = "DotLottie"
         private const val NS_TO_SEC = 1e-9f
         private const val NS_TO_MS = 1e-6f
 
+        /**
+         * Sets how many worker threads the renderer uses. The renderer is shared by every player
+         * in the process, so call this once, before creating the first player. 0, the default,
+         * renders on the thread that calls render.
+         *
+         * @return false if players already exist and run on a different count.
+         */
+        @JvmStatic
+        fun setThreads(threads: UInt): Boolean {
+            return JNI.nativeSetThreads(threads.toInt()) == 0
+        }
+
+        /** Creates a player for a view that was given its own `threads` value. */
+        internal fun create(config: Config, threads: UInt?): DotLottiePlayer {
+            if (threads != null && !setThreads(threads)) {
+                Log.w(
+                    TAG,
+                    "threads = $threads ignored: players already run on a different thread " +
+                        "count. Call DotLottiePlayer.setThreads() before creating the first player.",
+                )
+            }
+            return DotLottiePlayer(config)
+        }
+
+        @Deprecated(
+            "The thread count is shared by every player. Call DotLottiePlayer.setThreads() " +
+                "once, before creating the first player.",
+            ReplaceWith("DotLottiePlayer(config)"),
+        )
         @JvmStatic
         fun withThreads(config: Config, threads: UInt): DotLottiePlayer {
-            return DotLottiePlayer(config, threads)
+            return create(config, threads)
         }
 
         @JvmStatic

@@ -85,7 +85,6 @@ class DotLottieView @JvmOverloads constructor(
         stateMachineId: String? = null,
         themeId: String? = null,
         marker: String? = null,
-        threads: UInt? = null,
         loopCount: UInt = 0u
     ) {
         Log.d(TAG, "Configuring animation...")
@@ -109,7 +108,6 @@ class DotLottieView @JvmOverloads constructor(
         stateMachineId?.let { configBuilder.stateMachineId(it) }
         themeId?.let { configBuilder.themeId(it) }
         marker?.let { configBuilder.marker(it) }
-        threads?.let { configBuilder.threads(it) }
 
         val config = configBuilder.build()
 

@@ -261,14 +261,6 @@ class DotLottieController {
         return dlplayer?.stateMachineStatus()
     }
 
-    /**
-     * Forces the state machine into [state], skipping transitions and guards. With [immediate],
-     * the state's pipeline runs right away instead of on the next tick or input change.
-     */
-    fun stateMachineOverrideCurrentState(state: String, immediate: Boolean = false): Boolean {
-        return dlplayer?.stateMachineOverrideCurrentState(state, immediate) ?: false
-    }
-
     /** Puts an input back to the initial value from the state machine definition. */
     fun stateMachineResetInput(key: String): Boolean {
         return dlplayer?.stateMachineResetInput(key) ?: false

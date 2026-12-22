@@ -24,6 +24,7 @@ class RustBuildPlugin : Plugin<Project> {
                 "tvg-otf",
                 "tvg-lottie-expressions",
                 "tvg-threads",
+                "tvg-simd",
                 "audio",
                 "audio-wav",
                 "audio-flac",
