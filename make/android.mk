@@ -20,11 +20,21 @@ API_LEVEL ?= 21
 # Path to the Rust workspace inside the submodule
 DOTLOTTIE_RS_ROOT ?= deps/dotlottie-rs/dotlottie-rs
 
+# Release profile for the engine build.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL ?= 2
+export CARGO_PROFILE_RELEASE_LTO ?= fat
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS ?= 1
+export CARGO_PROFILE_RELEASE_PANIC ?= abort
+export CARGO_PROFILE_RELEASE_STRIP ?= symbols
+
 # Minimum required NDK version
 MIN_NDK_VERSION = 28
 
-# Default Rust features for Android builds
-ANDROID_FEATURES ?= tvg-webp,tvg-png,tvg-jpg,tvg-ttf,tvg-otf,tvg-lottie-expressions,tvg-threads,audio,audio-wav,audio-flac,audio-ogg,audio-m4a
+# Default Rust features for Android builds.
+# tvg-simd builds ThorVG's NEON kernels for arm64-v8a and armeabi-v7a (picked at
+# runtime on armeabi-v7a, so a device without NEON keeps the scalar path). It
+# does nothing on x86 and x86_64.
+ANDROID_FEATURES ?= tvg-webp,tvg-png,tvg-jpg,tvg-ttf,tvg-otf,tvg-lottie-expressions,tvg-threads,tvg-simd,audio,audio-wav,audio-flac,audio-ogg,audio-m4a
 
 ifdef FEATURES
 	ANDROID_FEATURES = $(FEATURES)

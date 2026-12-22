@@ -90,11 +90,8 @@ fun DotLottieAnimation(
 
     val initialStateMachineId = remember { stateMachineId }
     val dlPlayer = remember(threads) {
-        if (threads != null) {
-            DotLottiePlayer.withThreads(dlConfig, threads)
-        } else {
-            DotLottiePlayer(dlConfig)
-        }.also { player -> assetResolver?.let(player::setAssetResolver) }
+        DotLottiePlayer.create(dlConfig, threads)
+            .also { player -> assetResolver?.let(player::setAssetResolver) }
     }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var drawVersion by remember { mutableIntStateOf(0) }
@@ -197,7 +194,7 @@ fun DotLottieAnimation(
                 val newBitmap = createBitmap(width.toInt(), height.toInt())
                 val pixelPtr = DotLottieJNI.nativeLockBitmapPixels(newBitmap)
                 if (pixelPtr == 0L) return@withLock
-                dlPlayer.setSwTarget(pixelPtr, width, height)
+                dlPlayer.setSwTarget(pixelPtr, width, height, (newBitmap.rowBytes / 4).toUInt())
 
                 when (animationData) {
                     is DotLottieContent.Json -> {
@@ -308,7 +305,7 @@ fun DotLottieAnimation(
                 val newBitmap = createBitmap(_width.toInt(), _height.toInt())
                 val pixelPtr = DotLottieJNI.nativeLockBitmapPixels(newBitmap)
                 if (pixelPtr == 0L) return@withLock
-                dlPlayer.setSwTarget(pixelPtr, _width, _height)
+                dlPlayer.setSwTarget(pixelPtr, _width, _height, (newBitmap.rowBytes / 4).toUInt())
                 bitmap = newBitmap
                 drawVersion++
                 oldBitmap?.let {

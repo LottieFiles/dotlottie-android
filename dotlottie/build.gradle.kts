@@ -29,6 +29,7 @@ dotlottieRust {
          "tvg-otf",              // OpenType font support
          "tvg-lottie-expressions", // Lottie expression evaluation
          "tvg-threads",          // multi-threaded rendering
+         "tvg-simd",             // NEON kernels on arm64-v8a and armeabi-v7a
          "audio",                // audio layers in .lottie files (rodio/oboe)
          "audio-wav",            // WAV audio decoding
          "audio-flac",           // FLAC audio decoding

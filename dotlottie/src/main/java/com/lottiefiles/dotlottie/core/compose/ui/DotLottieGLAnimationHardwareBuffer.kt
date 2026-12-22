@@ -91,9 +91,12 @@ internal fun DotLottieGLAnimationHardwareBuffer(
                 drawVersion++
             }
 
-            override fun onPlayerEvent(event: com.dotlottie.dlplayer.DotLottiePlayerEvent) {
+            override fun onPlayerEvent(
+                event: com.dotlottie.dlplayer.DotLottiePlayerEvent,
+                loadError: com.dotlottie.dlplayer.DotLottieError?,
+            ) {
                 com.lottiefiles.dotlottie.core.util.dispatchPlayerEvent(
-                    event, rController.eventListeners, controllerStateChange(rController)
+                    event, rController.eventListeners, controllerStateChange(rController), loadError
                 )
             }
 

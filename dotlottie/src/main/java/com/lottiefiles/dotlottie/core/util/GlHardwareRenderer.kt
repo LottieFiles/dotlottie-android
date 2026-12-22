@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.dotlottie.dlplayer.Config
+import com.dotlottie.dlplayer.DotLottieError
 import com.dotlottie.dlplayer.DotLottiePlayer
 import com.dotlottie.dlplayer.DotLottiePlayerEvent
 import com.dotlottie.dlplayer.StateMachinePlayerEvent
@@ -32,7 +33,7 @@ internal class GlHardwareRenderer : SharedGlThread.RenderClient {
     // Callback to deliver frames + events to the main thread
     interface FrameCallback {
         fun onFrame(bitmap: Bitmap)
-        fun onPlayerEvent(event: DotLottiePlayerEvent)
+        fun onPlayerEvent(event: DotLottiePlayerEvent, loadError: DotLottieError?)
         fun onStateMachineEvent(event: StateMachinePlayerEvent)
         fun onStateMachineInternalEvent(message: String)
         fun onLoadError(error: Throwable)
@@ -102,11 +103,7 @@ internal class GlHardwareRenderer : SharedGlThread.RenderClient {
 
         sharedGl.handler.post {
             sharedGl.makeDefaultCurrent()
-            val player = if (threads != null) {
-                DotLottiePlayer.withThreads(config, threads)
-            } else {
-                DotLottiePlayer(config)
-            }
+            val player = DotLottiePlayer.create(config, threads)
             dlPlayer = player
 
             // Notify main thread that player is ready
@@ -540,7 +537,8 @@ internal class GlHardwareRenderer : SharedGlThread.RenderClient {
         var event = player.pollEvent()
         while (event != null) {
             val e = event
-            mainHandler.post { cb.onPlayerEvent(e) }
+            val loadError = player.lastLoadError
+            mainHandler.post { cb.onPlayerEvent(e, loadError) }
             event = player.pollEvent()
         }
 

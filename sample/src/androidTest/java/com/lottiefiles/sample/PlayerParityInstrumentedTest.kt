@@ -7,7 +7,9 @@ import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dotlottie.dlplayer.AssetResolver
+import com.dotlottie.dlplayer.DotLottieError
 import com.dotlottie.dlplayer.DotLottiePlayer
+import com.dotlottie.dlplayer.Pointer
 import com.dotlottie.dlplayer.createDefaultConfig
 import com.lottiefiles.dotlottie.core.drawable.DotLottieDrawable
 import com.lottiefiles.dotlottie.core.util.DotLottieContent
@@ -20,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.nio.ByteOrder
 
 /** Exercises the player APIs that sit directly on the dotlottie-rs C API. */
 @RunWith(AndroidJUnit4::class)
@@ -40,6 +43,11 @@ class PlayerParityInstrumentedTest {
     fun tearDown() {
         player.destroy()
     }
+
+    // The SIZE x SIZE pixels at `buffer`, as the player wrote them.
+    private fun pixelsAt(buffer: Long) =
+        Pointer(buffer).getByteBuffer(0, SIZE.toLong() * SIZE * 4)
+            .order(ByteOrder.nativeOrder()).asIntBuffer()
 
     // bezier_path.json exposes a triangle under "shape_path" and its fill under "shape_color".
     private fun loadBezierAnimation() {
@@ -139,7 +147,7 @@ class PlayerParityInstrumentedTest {
     }
 
     @Test
-    fun stateMachineOverrideResetAndInputs() {
+    fun stateMachineResetAndInputs() {
         loadBezierAnimation()
         assertTrue(player.loadStateMachineData(STATE_MACHINE))
         assertTrue(player.stateMachineStart())
@@ -150,14 +158,108 @@ class PlayerParityInstrumentedTest {
         )
 
         assertEquals("first", player.stateMachineCurrentState())
-        assertTrue(player.stateMachineOverrideCurrentState("second", immediate = true))
-        assertEquals("second", player.stateMachineCurrentState())
-        assertFalse(player.stateMachineOverrideCurrentState("missing", immediate = true))
 
         assertTrue(player.stateMachineSetNumericInput("rating", 5f))
         assertEquals(5f, player.stateMachineGetNumericInput("rating"))
         assertTrue(player.stateMachineResetInput("rating"))
         assertEquals(3f, player.stateMachineGetNumericInput("rating"))
+
+        // An unknown input is reported, not ignored.
+        assertFalse(player.stateMachineSetNumericInput("missing", 1f))
+        assertFalse(player.stateMachineResetInput("missing"))
+    }
+
+    @Test
+    fun stringsLongerThanTheStackBufferComeBackWhole() {
+        loadBezierAnimation()
+        assertTrue(player.loadStateMachineData(STATE_MACHINE))
+        assertTrue(player.stateMachineStart())
+
+        // The bridge reads short strings into a 256-byte buffer and retries longer ones.
+        for (length in listOf(0, 255, 256, 257, 5000)) {
+            val value = "x".repeat(length)
+            assertTrue(player.stateMachineSetStringInput("label", value))
+            assertEquals(value, player.stateMachineGetStringInput("label"))
+        }
+    }
+
+    @Test
+    fun loadErrorsNameTheCause() {
+        assertNull(player.lastLoadError)
+
+        assertFalse(player.loadAnimationData("not a lottie"))
+        assertEquals(DotLottieError.INVALID_ANIMATION, player.lastLoadError)
+
+        assertFalse(player.loadDotlottieData(ByteArray(64) { it.toByte() }))
+        assertEquals(DotLottieError.INVALID_ARCHIVE, player.lastLoadError)
+
+        assertTrue(player.loadDotlottieData(readTestAsset("star_rating.lottie")))
+        assertNull(player.lastLoadError)
+
+        assertFalse(player.loadAnimation("missing"))
+        assertEquals(DotLottieError.ANIMATION_NOT_FOUND, player.lastLoadError)
+    }
+
+    @Test
+    fun loadingBeforeARenderTargetIsSetIsRefused() {
+        val bare = DotLottiePlayer(createDefaultConfig())
+        try {
+            assertFalse(bare.loadAnimationData(String(readTestAsset("bezier_path.json"))))
+            assertEquals(DotLottieError.INSUFFICIENT_CONDITION, bare.lastLoadError)
+        } finally {
+            bare.destroy()
+        }
+    }
+
+    @Test
+    fun threadCountIsSharedByEveryPlayer() {
+        // setUp's player holds the renderer on the default count, so another count is refused.
+        assertFalse(DotLottiePlayer.setThreads(4u))
+        assertTrue(DotLottiePlayer.setThreads(0u))
+
+        player.destroy()
+        try {
+            assertTrue(DotLottiePlayer.setThreads(2u))
+            val threaded = DotLottiePlayer(createDefaultConfig())
+            try {
+                val buffer = threaded.allocateBuffer(SIZE, SIZE)
+                assertTrue(threaded.setSwTarget(buffer, SIZE.toUInt(), SIZE.toUInt()))
+                // Loading draws the first frame.
+                assertTrue(threaded.loadAnimationData(String(readTestAsset("bezier_path.json"))))
+                val pixels = pixelsAt(buffer)
+                assertTrue((0 until SIZE * SIZE).any { pixels.get(it) != 0 })
+            } finally {
+                threaded.destroy()
+            }
+        } finally {
+            DotLottiePlayer.setThreads(0u)
+        }
+    }
+
+    @Test
+    fun renderTargetWiderThanTheFrameKeepsItsPadding() {
+        // A 96px-wide frame in rows of 128 pixels: the 32 pixels after each row are not the
+        // player's to touch.
+        val width = 96
+        val buffer = player.bufferPtr()
+        val pixels = pixelsAt(buffer)
+        val sentinel = 0x12345678
+        for (i in 0 until SIZE * SIZE) pixels.put(i, sentinel)
+
+        assertTrue(player.setSwTarget(buffer, width.toUInt(), SIZE.toUInt(), stride = SIZE.toUInt()))
+        loadBezierAnimation()
+
+        var drawn = 0
+        for (y in 0 until SIZE) {
+            for (x in 0 until SIZE) {
+                val pixel = pixels.get(y * SIZE + x)
+                if (x >= width) assertEquals("padding at ($x, $y)", sentinel, pixel) else if (pixel != 0) drawn++
+            }
+        }
+        assertTrue("the frame was drawn", drawn > 0)
+
+        // A frame cannot be wider than its rows.
+        assertFalse(player.setSwTarget(buffer, SIZE.toUInt(), SIZE.toUInt(), stride = width.toUInt()))
     }
 
     @Test

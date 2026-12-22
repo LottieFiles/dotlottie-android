@@ -37,12 +37,16 @@ object DotLottiePlayer {
 
     // ==================== Player Lifecycle ====================
 
+    /** Sets the renderer's worker thread count for every player in the process. */
     @JvmStatic
-    external fun nativeNewPlayer(threads: Int): Long
+    external fun nativeSetThreads(threads: Int): Int
+
+    @JvmStatic
+    external fun nativeNewPlayer(): Long
 
     @JvmStatic
     external fun nativeNewPlayerWithConfig(
-        threads: Int, mode: Int, speed: Float, loop: Boolean, loopCount: Int,
+        mode: Int, speed: Float, loop: Boolean, loopCount: Int,
         autoplay: Boolean, useFrameInterpolation: Boolean, backgroundColor: Int,
         hasSegment: Boolean, segmentStart: Float, segmentEnd: Float,
         marker: String?, fit: Int, alignX: Float, alignY: Float,
@@ -144,7 +148,7 @@ object DotLottiePlayer {
     external fun nativeFreeBuffer(bufferPtr: Long)
 
     @JvmStatic
-    external fun nativeSetSwTarget(playerPtr: Long, bufferPtr: Long, width: Int, height: Int): Int
+    external fun nativeSetSwTarget(playerPtr: Long, bufferPtr: Long, stride: Int, width: Int, height: Int): Int
 
     @JvmStatic
     external fun nativeSetGlTarget(
@@ -429,9 +433,6 @@ object DotLottiePlayer {
 
     @JvmStatic
     external fun nativeGetStateMachine(playerPtr: Long, id: String): String?
-
-    @JvmStatic
-    external fun nativeStateMachineOverrideCurrentState(smPtr: Long, state: String, immediate: Boolean): Int
 
     @JvmStatic
     external fun nativeStateMachineResetInput(smPtr: Long, key: String): Int
