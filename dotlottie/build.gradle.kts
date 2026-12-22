@@ -46,7 +46,7 @@ dotlottieRust {
 }
 
 group = "com.lottiefiles"
-version = "0.18.1"
+version = "0.19.0"
 
 android {
     namespace = "com.lottiefiles.dotlottie.core"
