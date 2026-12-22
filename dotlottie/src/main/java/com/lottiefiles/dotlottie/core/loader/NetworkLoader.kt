@@ -29,25 +29,7 @@ class NetworkLoader(context: Context, private val url: String) : AbstractLoader(
         }
     }
 
-    private fun fromCache(): DotLottieContent? {
-        return if (url.endsWith(".json")) {
-            val cacheFile = File(context.cacheDir, "${url.hashCode()}.json")
-            val cached = if (cacheFile.exists()) cacheFile.readText() else null
-            if (cached != null) {
-                DotLottieContent.Json(cached)
-            } else {
-                null
-            }
-        } else {
-            val cacheFile = File(context.cacheDir, "${url.hashCode()}.bytes")
-            val cached = if (cacheFile.exists()) cacheFile.readBytes() else null
-            if (cached != null) {
-                DotLottieContent.Binary(cached)
-            } else {
-                null
-            }
-        }
-    }
+    private fun fromCache(): DotLottieContent? = readCachedContent(context.cacheDir, url)
 
     override suspend fun loadInternal(): DotLottieContent {
         try {
@@ -95,5 +77,21 @@ class NetworkLoader(context: Context, private val url: String) : AbstractLoader(
         } catch (e: IOException) {
             throw e
         }
+    }
+}
+
+internal fun readCachedContent(cacheDir: File, url: String): DotLottieContent? {
+    val jsonFile = File(cacheDir, "${url.hashCode()}.json")
+    val bytesFile = File(cacheDir, "${url.hashCode()}.bytes")
+    val hasJson = jsonFile.exists()
+    val hasBytes = bytesFile.exists()
+    // Both files exist only in a cache written before the lookup stopped depending on the
+    // URL suffix, when a file that was never read kept being rewritten. The newer one is
+    // what the URL served last.
+    return when {
+        hasBytes && (!hasJson || bytesFile.lastModified() >= jsonFile.lastModified()) ->
+            DotLottieContent.Binary(bytesFile.readBytes())
+        hasJson -> DotLottieContent.Json(jsonFile.readText())
+        else -> null
     }
 }
