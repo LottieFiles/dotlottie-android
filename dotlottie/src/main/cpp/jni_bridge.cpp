@@ -21,9 +21,10 @@
 extern "C" {
 
 // Player lifecycle
-static jlong nativeNewPlayer(JNIEnv *env, jclass, jint threads);
-static jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint threads,
-                                       jint mode, jfloat speed, jboolean loop,
+static jint nativeSetThreads(JNIEnv *env, jclass, jint threads);
+static jlong nativeNewPlayer(JNIEnv *env, jclass);
+static jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint mode,
+                                       jfloat speed, jboolean loop,
                                        jint loopCount, jboolean autoplay,
                                        jboolean useFrameInterpolation,
                                        jint backgroundColor,
@@ -78,7 +79,8 @@ static jfloatArray nativeAnimationSize(JNIEnv *env, jclass, jlong ptr);
 static jlong nativeAllocateBuffer(JNIEnv *env, jclass, jint width, jint height);
 static void nativeFreeBuffer(JNIEnv *env, jclass, jlong bufferPtr);
 static jint nativeSetSwTarget(JNIEnv *env, jclass, jlong playerPtr,
-                              jlong bufferPtr, jint width, jint height);
+                              jlong bufferPtr, jint stride, jint width,
+                              jint height);
 static jint nativeSetGlTarget(JNIEnv *env, jclass, jlong playerPtr,
                               jlong display, jlong surface, jlong context,
                               jint framebufferId, jint width, jint height);
@@ -210,9 +212,6 @@ static jstring nativeStateMachinePollInternalEvent(JNIEnv *env, jclass,
                                                    jlong smPtr);
 static jstring nativeGetStateMachine(JNIEnv *env, jclass, jlong playerPtr,
                                      jstring id);
-static jint nativeStateMachineOverrideCurrentState(JNIEnv *env, jclass,
-                                                   jlong smPtr, jstring state,
-                                                   jboolean immediate);
 static jint nativeStateMachineResetInput(JNIEnv *env, jclass, jlong smPtr,
                                          jstring key);
 static jobjectArray nativeStateMachineGetInputs(JNIEnv *env, jclass,
@@ -241,35 +240,53 @@ static void nativeInitAndroid(JNIEnv *env, jclass, jobject ctx);
 
 } // extern "C"
 
-// ==================== Helper: size-query string pattern ====================
+// ==================== Helper: C API string getters ====================
 
-// Helper to call a size-query-then-fill C API and return a jstring.
-// func_query: calls with buffer=NULL to get size
-// func_fill: calls with allocated buffer to fill
-// Both must have the same signature.
-template <typename Func>
-static jstring sizeQueryString(JNIEnv *env, Func func, void *obj) {
+// Reads a string from a C API getter. `get` is called as
+// get(buffer, capacity, size_out) and forwards to the getter. A string that
+// fits the stack buffer costs one call and no allocation; a longer one is read
+// again into a buffer of the size the getter reported.
+template <typename Get>
+static bool readString(Get get, std::string &out) {
+  char stack[256];
   uintptr_t size = 0;
-  auto res = func(obj, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("");
+  auto res = get(stack, sizeof(stack), &size);
+  if (res == dotlottieDotLottieResult::Success) {
+    out.assign(stack, size > 0 ? size - 1 : 0);
+    return true;
   }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("");
+  if (res != dotlottieDotLottieResult::BufferTooSmall || size == 0) {
+    return false;
   }
-  func(obj, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  out.resize(size);
+  if (get(&out[0], size, &size) != dotlottieDotLottieResult::Success ||
+      size == 0) {
+    out.clear();
+    return false;
+  }
+  out.resize(size - 1);
+  return true;
+}
+
+// Same, as a jstring. Returns `fallback` (null allowed) when the getter fails.
+template <typename Get>
+static jstring readJString(JNIEnv *env, Get get, const char *fallback) {
+  std::string value;
+  if (!readString(get, value)) {
+    return fallback ? env->NewStringUTF(fallback) : nullptr;
+  }
+  return env->NewStringUTF(value.c_str());
 }
 
 // ==================== Player Lifecycle ====================
 
-jlong nativeNewPlayer(JNIEnv *env, jclass, jint threads) {
-  dotlottiePlayer *player =
-      dotlottie_new_player(static_cast<uint32_t>(threads));
-  return reinterpret_cast<jlong>(player);
+jint nativeSetThreads(JNIEnv *env, jclass, jint threads) {
+  return static_cast<jint>(
+      dotlottie_set_threads(static_cast<uint32_t>(threads)));
+}
+
+jlong nativeNewPlayer(JNIEnv *env, jclass) {
+  return reinterpret_cast<jlong>(dotlottie_new_player());
 }
 
 // Helper: apply all config properties to a player in a single C++ scope.
@@ -326,18 +343,11 @@ static void applyConfigToPlayer(JNIEnv *env,
     env->ReleaseStringUTFChars(themeId, cThemeId);
   }
   std::string activeTheme;
-  uintptr_t themeSize = 0;
-  if (dotlottie_get_theme_id(player, nullptr, &themeSize) ==
-          dotlottieDotLottieResult::Success &&
-      themeSize > 1) {
-    activeTheme.resize(themeSize);
-    if (dotlottie_get_theme_id(player, &activeTheme[0], &themeSize) ==
-        dotlottieDotLottieResult::Success) {
-      activeTheme.resize(themeSize - 1);
-    } else {
-      activeTheme.clear();
-    }
-  }
+  readString(
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_theme_id(player, buf, cap, size);
+      },
+      activeTheme);
   if (requestedTheme != activeTheme) {
     if (requestedTheme.empty()) {
       dotlottie_reset_theme(player);
@@ -347,16 +357,15 @@ static void applyConfigToPlayer(JNIEnv *env,
   }
 }
 
-jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint threads, jint mode,
-                                jfloat speed, jboolean loop, jint loopCount,
+jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint mode, jfloat speed,
+                                jboolean loop, jint loopCount,
                                 jboolean autoplay,
                                 jboolean useFrameInterpolation,
                                 jint backgroundColor, jboolean hasSegment,
                                 jfloat segmentStart, jfloat segmentEnd,
                                 jstring marker, jint fit, jfloat alignX,
                                 jfloat alignY, jstring themeId) {
-  dotlottiePlayer *player =
-      dotlottie_new_player(static_cast<uint32_t>(threads));
+  dotlottiePlayer *player = dotlottie_new_player();
   if (player != nullptr) {
     applyConfigToPlayer(env, player, mode, speed, loop, loopCount, autoplay,
                         useFrameInterpolation, backgroundColor, hasSegment,
@@ -559,12 +568,13 @@ void nativeFreeBuffer(JNIEnv *env, jclass, jlong bufferPtr) {
   }
 }
 
+// `stride` is the number of pixels from the start of one row to the next.
 jint nativeSetSwTarget(JNIEnv *env, jclass, jlong playerPtr, jlong bufferPtr,
-                       jint width, jint height) {
+                       jint stride, jint width, jint height) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(playerPtr);
   auto *buffer = reinterpret_cast<uint32_t *>(bufferPtr);
   return static_cast<jint>(dotlottie_set_sw_target(
-      player, buffer, width, height, dotlottieColorSpace::ABGR8888));
+      player, buffer, stride, width, height, dotlottieColorSpace::ABGR8888));
 }
 
 jint nativeSetGlTarget(JNIEnv *env, jclass, jlong playerPtr,
@@ -737,19 +747,12 @@ jfloatArray nativeGetSegment(JNIEnv *env, jclass, jlong ptr) {
 
 jstring nativeGetActiveMarker(JNIEnv *env, jclass, jlong ptr) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
-  uintptr_t size = 0;
-  auto res = dotlottie_get_active_marker(player, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("");
-  }
-  dotlottie_get_active_marker(player, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_active_marker(player, buf, cap, size);
+      },
+      "");
 }
 
 jfloatArray nativeGetLayout(JNIEnv *env, jclass, jlong ptr) {
@@ -772,19 +775,12 @@ jfloatArray nativeGetLayout(JNIEnv *env, jclass, jlong ptr) {
 
 jstring nativeManifest(JNIEnv *env, jclass, jlong ptr) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
-  uintptr_t size = 0;
-  auto res = dotlottie_get_manifest(player, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return nullptr;
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return nullptr;
-  }
-  dotlottie_get_manifest(player, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_manifest(player, buf, cap, size);
+      },
+      nullptr);
 }
 
 jint nativeMarkersCount(JNIEnv *env, jclass, jlong ptr) {
@@ -845,36 +841,22 @@ jint nativeSetThemeData(JNIEnv *env, jclass, jlong ptr, jstring themeData) {
 
 jstring nativeActiveThemeId(JNIEnv *env, jclass, jlong ptr) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
-  uintptr_t size = 0;
-  auto res = dotlottie_get_theme_id(player, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("");
-  }
-  dotlottie_get_theme_id(player, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_theme_id(player, buf, cap, size);
+      },
+      "");
 }
 
 jstring nativeActiveAnimationId(JNIEnv *env, jclass, jlong ptr) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
-  uintptr_t size = 0;
-  auto res = dotlottie_get_animation_id(player, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("");
-  }
-  dotlottie_get_animation_id(player, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_animation_id(player, buf, cap, size);
+      },
+      "");
 }
 
 // ==================== Slots ====================
@@ -932,20 +914,12 @@ jint nativeSetTextSlot(JNIEnv *env, jclass, jlong ptr, jstring slotId,
 jstring nativeGetSlotStr(JNIEnv *env, jclass, jlong ptr, jstring slotId) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
   const char *cSlotId = env->GetStringUTFChars(slotId, nullptr);
-  uintptr_t size = 0;
-  auto res = dotlottie_get_slot_str(player, cSlotId, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    env->ReleaseStringUTFChars(slotId, cSlotId);
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    env->ReleaseStringUTFChars(slotId, cSlotId);
-    return env->NewStringUTF("");
-  }
-  dotlottie_get_slot_str(player, cSlotId, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
+  jstring result = readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_slot_str(player, cSlotId, buf, cap, size);
+      },
+      "");
   env->ReleaseStringUTFChars(slotId, cSlotId);
   return result;
 }
@@ -993,23 +967,16 @@ jobjectArray nativeGetSlotIds(JNIEnv *env, jclass, jlong ptr) {
     return nullptr;
   }
   for (uint32_t i = 0; i < count; i++) {
-    uintptr_t size = 0;
-    if (dotlottie_get_slot_id(player, i, nullptr, &size) !=
-            dotlottieDotLottieResult::Success ||
-        size == 0) {
-      continue;
-    }
-    char *buf = (char *)malloc(size);
-    if (!buf) {
-      continue;
-    }
-    if (dotlottie_get_slot_id(player, i, buf, &size) ==
-        dotlottieDotLottieResult::Success) {
-      jstring id = env->NewStringUTF(buf);
+    jstring id = readJString(
+        env,
+        [&](char *buf, uintptr_t cap, uintptr_t *size) {
+          return dotlottie_get_slot_id(player, i, buf, cap, size);
+        },
+        nullptr);
+    if (id) {
       env->SetObjectArrayElement(ids, static_cast<jsize>(i), id);
       env->DeleteLocalRef(id);
     }
-    free(buf);
   }
   return ids;
 }
@@ -1018,43 +985,24 @@ jobjectArray nativeGetSlotIds(JNIEnv *env, jclass, jlong ptr) {
 jstring nativeGetSlotType(JNIEnv *env, jclass, jlong ptr, jstring slotId) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
   const char *cSlotId = env->GetStringUTFChars(slotId, nullptr);
-  jstring result = nullptr;
-  uintptr_t size = 0;
-  auto res = dotlottie_get_slot_type(player, cSlotId, nullptr, &size);
-  if (res == dotlottieDotLottieResult::Success && size > 1) {
-    char *buf = (char *)malloc(size);
-    if (buf) {
-      if (dotlottie_get_slot_type(player, cSlotId, buf, &size) ==
-          dotlottieDotLottieResult::Success) {
-        result = env->NewStringUTF(buf);
-      }
-      free(buf);
-    }
-  }
+  std::string type;
+  bool found = readString(
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_slot_type(player, cSlotId, buf, cap, size);
+      },
+      type);
   env->ReleaseStringUTFChars(slotId, cSlotId);
-  return result;
+  return found && !type.empty() ? env->NewStringUTF(type.c_str()) : nullptr;
 }
 
 jstring nativeGetSlotsStr(JNIEnv *env, jclass, jlong ptr) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
-  uintptr_t size = 0;
-  auto res = dotlottie_get_slots_str(player, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("{}");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("{}");
-  }
-  jstring result = nullptr;
-  if (dotlottie_get_slots_str(player, buf, &size) ==
-      dotlottieDotLottieResult::Success) {
-    result = env->NewStringUTF(buf);
-  } else {
-    result = env->NewStringUTF("{}");
-  }
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_slots_str(player, buf, cap, size);
+      },
+      "{}");
 }
 
 jint nativeSetSlotStr(JNIEnv *env, jclass, jlong ptr, jstring slotId,
@@ -1369,23 +1317,14 @@ jstring nativeStateMachineGetStringInput(JNIEnv *env, jclass, jlong smPtr,
                                          jstring key) {
   auto *sm = reinterpret_cast<dotlottieDotLottieStateMachine *>(smPtr);
   const char *cKey = env->GetStringUTFChars(key, nullptr);
-
-  uintptr_t size = 0;
-  auto res =
-      dotlottie_state_machine_get_string_input(sm, cKey, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    env->ReleaseStringUTFChars(key, cKey);
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    env->ReleaseStringUTFChars(key, cKey);
-    return env->NewStringUTF("");
-  }
-  dotlottie_state_machine_get_string_input(sm, cKey, buf, nullptr);
+  jstring result = readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_state_machine_get_string_input(sm, cKey, buf, cap,
+                                                        size);
+      },
+      "");
   env->ReleaseStringUTFChars(key, cKey);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
   return result;
 }
 
@@ -1401,36 +1340,22 @@ jboolean nativeStateMachineGetBooleanInput(JNIEnv *env, jclass, jlong smPtr,
 
 jstring nativeStateMachineCurrentState(JNIEnv *env, jclass, jlong smPtr) {
   auto *sm = reinterpret_cast<dotlottieDotLottieStateMachine *>(smPtr);
-  uintptr_t size = 0;
-  auto res = dotlottie_state_machine_get_current_state(sm, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("");
-  }
-  dotlottie_state_machine_get_current_state(sm, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_state_machine_get_current_state(sm, buf, cap, size);
+      },
+      "");
 }
 
 jstring nativeStateMachineStatus(JNIEnv *env, jclass, jlong smPtr) {
   auto *sm = reinterpret_cast<dotlottieDotLottieStateMachine *>(smPtr);
-  uintptr_t size = 0;
-  auto res = dotlottie_state_machine_get_status(sm, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    return env->NewStringUTF("");
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    return env->NewStringUTF("");
-  }
-  dotlottie_state_machine_get_status(sm, buf, nullptr);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
-  return result;
+  return readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_state_machine_get_status(sm, buf, cap, size);
+      },
+      "");
 }
 
 jint nativeStateMachineFireEvent(JNIEnv *env, jclass, jlong smPtr,
@@ -1604,22 +1529,13 @@ jstring nativeGetStateMachine(JNIEnv *env, jclass, jlong playerPtr,
                               jstring id) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(playerPtr);
   const char *cId = env->GetStringUTFChars(id, nullptr);
-
-  uintptr_t size = 0;
-  auto res = dotlottie_get_state_machine(player, cId, nullptr, &size);
-  if (res != dotlottieDotLottieResult::Success || size == 0) {
-    env->ReleaseStringUTFChars(id, cId);
-    return nullptr;
-  }
-  char *buf = (char *)malloc(size);
-  if (!buf) {
-    env->ReleaseStringUTFChars(id, cId);
-    return nullptr;
-  }
-  dotlottie_get_state_machine(player, cId, buf, nullptr);
+  jstring result = readJString(
+      env,
+      [&](char *buf, uintptr_t cap, uintptr_t *size) {
+        return dotlottie_get_state_machine(player, cId, buf, cap, size);
+      },
+      nullptr);
   env->ReleaseStringUTFChars(id, cId);
-  jstring result = env->NewStringUTF(buf);
-  free(buf);
   return result;
 }
 
@@ -1802,16 +1718,6 @@ void nativeDestroyFboResources(JNIEnv *env, jclass, jint fboId, jint textureId,
 
 void nativeGlFinish(JNIEnv *env, jclass) { glFinish(); }
 
-jint nativeStateMachineOverrideCurrentState(JNIEnv *env, jclass, jlong smPtr,
-                                            jstring state, jboolean immediate) {
-  auto *sm = reinterpret_cast<dotlottieDotLottieStateMachine *>(smPtr);
-  const char *cState = env->GetStringUTFChars(state, nullptr);
-  auto result = dotlottie_state_machine_override_current_state(
-      sm, cState, immediate == JNI_TRUE);
-  env->ReleaseStringUTFChars(state, cState);
-  return static_cast<jint>(result);
-}
-
 jint nativeStateMachineResetInput(JNIEnv *env, jclass, jlong smPtr,
                                   jstring key) {
   auto *sm = reinterpret_cast<dotlottieDotLottieStateMachine *>(smPtr);
@@ -1839,22 +1745,17 @@ jobjectArray nativeStateMachineGetInputs(JNIEnv *env, jclass, jlong smPtr) {
     for (int field = 0; field < 2; field++) {
       auto read = field == 0 ? dotlottie_state_machine_get_input_name
                              : dotlottie_state_machine_get_input_type;
-      uintptr_t size = 0;
-      if (read(sm, i, nullptr, &size) != dotlottieDotLottieResult::Success ||
-          size == 0) {
-        continue;
-      }
-      char *buf = (char *)malloc(size);
-      if (!buf) {
-        continue;
-      }
-      if (read(sm, i, buf, &size) == dotlottieDotLottieResult::Success) {
-        jstring value = env->NewStringUTF(buf);
+      jstring value = readJString(
+          env,
+          [&](char *buf, uintptr_t cap, uintptr_t *size) {
+            return read(sm, i, buf, cap, size);
+          },
+          nullptr);
+      if (value) {
         env->SetObjectArrayElement(inputs, static_cast<jsize>(i) * 2 + field,
                                    value);
         env->DeleteLocalRef(value);
       }
-      free(buf);
     }
   }
   return inputs;
@@ -1894,9 +1795,10 @@ void nativeInitAndroid(JNIEnv *env, jclass, jobject ctx) {
 
 static JNINativeMethod playerMethods[] = {
     // Player lifecycle
-    {"nativeNewPlayer", "(I)J", (void *)nativeNewPlayer},
+    {"nativeSetThreads", "(I)I", (void *)nativeSetThreads},
+    {"nativeNewPlayer", "()J", (void *)nativeNewPlayer},
     {"nativeNewPlayerWithConfig",
-     "(IIFZIZZIZFFLjava/lang/String;IFFLjava/lang/String;)J",
+     "(IFZIZZIZFFLjava/lang/String;IFFLjava/lang/String;)J",
      (void *)nativeNewPlayerWithConfig},
     {"nativeApplyConfig",
      "(JIFZIZZIZFFLjava/lang/String;IFFLjava/lang/String;)I",
@@ -1939,7 +1841,7 @@ static JNINativeMethod playerMethods[] = {
     // Buffer management
     {"nativeAllocateBuffer", "(II)J", (void *)nativeAllocateBuffer},
     {"nativeFreeBuffer", "(J)V", (void *)nativeFreeBuffer},
-    {"nativeSetSwTarget", "(JJII)I", (void *)nativeSetSwTarget},
+    {"nativeSetSwTarget", "(JJIII)I", (void *)nativeSetSwTarget},
     {"nativeSetGlTarget", "(JJJJIII)I", (void *)nativeSetGlTarget},
 
     // Bitmap pixel access
@@ -2079,8 +1981,6 @@ static JNINativeMethod playerMethods[] = {
      (void *)nativeStateMachinePollInternalEvent},
     {"nativeGetStateMachine", "(JLjava/lang/String;)Ljava/lang/String;",
      (void *)nativeGetStateMachine},
-    {"nativeStateMachineOverrideCurrentState", "(JLjava/lang/String;Z)I",
-     (void *)nativeStateMachineOverrideCurrentState},
     {"nativeStateMachineResetInput", "(JLjava/lang/String;)I",
      (void *)nativeStateMachineResetInput},
     {"nativeStateMachineGetInputs", "(J)[Ljava/lang/String;",

@@ -266,11 +266,7 @@ class DotLottieDrawable(
         if (width <= 0 || height <= 0) return
 
         try {
-            dlPlayer = if (threads != null) {
-                DotLottiePlayer.withThreads(config, threads)
-            } else {
-                DotLottiePlayer(config)
-            }
+            dlPlayer = DotLottiePlayer.create(config, threads)
             assetResolver?.let { dlPlayer?.setAssetResolver(it) }
             setupBufferAndLoad()
 
@@ -297,7 +293,9 @@ class DotLottieDrawable(
         val newBitmap = createBitmap(width, height)
         val pixelPtr = DotLottieJNI.nativeLockBitmapPixels(newBitmap)
         if (pixelPtr == 0L) return
-        player.setSwTarget(pixelPtr, width.toUInt(), height.toUInt())
+        player.setSwTarget(
+            pixelPtr, width.toUInt(), height.toUInt(), (newBitmap.rowBytes / 4).toUInt()
+        )
 
         // 2. Load animation
         when (animationData) {
@@ -349,7 +347,9 @@ class DotLottieDrawable(
                 val newBitmap = createBitmap(width, height)
                 val pixelPtr = DotLottieJNI.nativeLockBitmapPixels(newBitmap)
                 if (pixelPtr == 0L) return@withLock
-                player.setSwTarget(pixelPtr, width.toUInt(), height.toUInt())
+                player.setSwTarget(
+                    pixelPtr, width.toUInt(), height.toUInt(), (newBitmap.rowBytes / 4).toUInt()
+                )
                 bitmapBuffer = newBitmap
 
                 // Unlock and recycle old bitmap
@@ -684,14 +684,6 @@ class DotLottieDrawable(
     /** Returns the state machine status, e.g. "Running" or "Stopped". */
     fun stateMachineStatus(): String? {
         return dlPlayer?.stateMachineStatus()
-    }
-
-    /**
-     * Forces the state machine into [state], skipping transitions and guards. With [immediate],
-     * the state's pipeline runs right away instead of on the next tick or input change.
-     */
-    fun stateMachineOverrideCurrentState(state: String, immediate: Boolean = false): Boolean {
-        return dlPlayer?.stateMachineOverrideCurrentState(state, immediate) ?: false
     }
 
     /** Puts an input back to the initial value from the state machine definition. */

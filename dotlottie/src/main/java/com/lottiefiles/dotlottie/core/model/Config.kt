@@ -74,6 +74,14 @@ private constructor(
 
         fun themeId(themeId: String) = apply { this.themeId = themeId }
 
+        /**
+         * The renderer's worker thread count. It is shared by every player in the process, so
+         * it only takes effect if no player exists yet.
+         */
+        @Deprecated(
+            "The thread count is shared by every player. Call DotLottiePlayer.setThreads() " +
+                "once, before creating the first player."
+        )
         fun threads(threads: UInt) = apply { this.threads = threads }
 
         fun stateMachineId(stateMachineId: String) = apply { this.stateMachineId = stateMachineId }

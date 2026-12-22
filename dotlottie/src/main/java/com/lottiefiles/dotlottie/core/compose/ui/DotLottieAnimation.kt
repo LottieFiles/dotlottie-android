@@ -51,6 +51,12 @@ import kotlinx.coroutines.SupervisorJob
 
 private val cleanupScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+/**
+ * A bitmap can only be created when both dimensions are non-zero; a layout with a
+ * single zero dimension (e.g. w x 0) would make Bitmap.createBitmap throw.
+ */
+internal fun hasDrawableSize(width: UInt, height: UInt): Boolean = width > 0u && height > 0u
+
 @OptIn(InternalDotLottieApi::class, ExperimentalCoroutinesApi::class)
 @Composable
 fun DotLottieAnimation(
@@ -90,11 +96,8 @@ fun DotLottieAnimation(
 
     val initialStateMachineId = remember { stateMachineId }
     val dlPlayer = remember(threads) {
-        if (threads != null) {
-            DotLottiePlayer.withThreads(dlConfig, threads)
-        } else {
-            DotLottiePlayer(dlConfig)
-        }.also { player -> assetResolver?.let(player::setAssetResolver) }
+        DotLottiePlayer.create(dlConfig, threads)
+            .also { player -> assetResolver?.let(player::setAssetResolver) }
     }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var drawVersion by remember { mutableIntStateOf(0) }
@@ -197,7 +200,7 @@ fun DotLottieAnimation(
                 val newBitmap = createBitmap(width.toInt(), height.toInt())
                 val pixelPtr = DotLottieJNI.nativeLockBitmapPixels(newBitmap)
                 if (pixelPtr == 0L) return@withLock
-                dlPlayer.setSwTarget(pixelPtr, width, height)
+                dlPlayer.setSwTarget(pixelPtr, width, height, (newBitmap.rowBytes / 4).toUInt())
 
                 when (animationData) {
                     is DotLottieContent.Json -> {
@@ -228,8 +231,11 @@ fun DotLottieAnimation(
     LaunchedEffect(animationData, layoutSize) {
         animationData?.let { result ->
             result.onSuccess { data ->
-                if (layoutSize != null) {
-                    init(data, layoutSize!!)
+                // init() releases the current bitmap before it creates the next one, so it
+                // must not run for a size no bitmap can have.
+                val size = layoutSize
+                if (size != null && hasDrawableSize(size.width.toUInt(), size.height.toUInt())) {
+                    init(data, size)
                 }
                 if (initialStateMachineId != null) {
                     if (initialStateMachineId.isNotEmpty()) {
@@ -294,7 +300,7 @@ fun DotLottieAnimation(
     }
 
     LaunchedEffect(_width, _height) {
-        if (dlPlayer.isLoaded() && (_height != 0u || _width != 0u)) {
+        if (dlPlayer.isLoaded() && hasDrawableSize(_width, _height)) {
             // Skip if already at the correct size (avoids destroying the buffer init() just populated)
             val currentBmp = bitmap
             if (currentBmp != null && !currentBmp.isRecycled
@@ -308,7 +314,7 @@ fun DotLottieAnimation(
                 val newBitmap = createBitmap(_width.toInt(), _height.toInt())
                 val pixelPtr = DotLottieJNI.nativeLockBitmapPixels(newBitmap)
                 if (pixelPtr == 0L) return@withLock
-                dlPlayer.setSwTarget(pixelPtr, _width, _height)
+                dlPlayer.setSwTarget(pixelPtr, _width, _height, (newBitmap.rowBytes / 4).toUInt())
                 bitmap = newBitmap
                 drawVersion++
                 oldBitmap?.let {

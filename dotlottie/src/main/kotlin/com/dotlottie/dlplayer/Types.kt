@@ -162,3 +162,28 @@ data class ManifestInitial(
 fun interface AssetResolver {
     fun resolve(src: String): ByteArray?
 }
+
+/**
+ * Why a call into the native player failed.
+ */
+enum class DotLottieError(val code: Int, val description: String) {
+    UNKNOWN(1, "The player failed for an unknown reason"),
+    INVALID_PARAMETER(2, "An argument is not valid"),
+    MANIFEST_NOT_AVAILABLE(3, "The .lottie file has no manifest"),
+    ANIMATION_NOT_LOADED(4, "No animation is loaded"),
+    INSUFFICIENT_CONDITION(5, "The player is not ready for this call, e.g. no render target is set"),
+    FEATURE_NOT_ENABLED(6, "The native library was built without this feature"),
+    BUFFER_TOO_SMALL(7, "The buffer is too small"),
+    INVALID_ARCHIVE(8, "The data is not a readable .lottie file"),
+    ANIMATION_NOT_FOUND(9, "The .lottie file has no animation with that id"),
+    INVALID_ANIMATION(10, "The animation is not valid Lottie JSON");
+
+    companion object {
+        /** The error for a native result code, or null for success. */
+        fun fromCode(code: Int): DotLottieError? =
+            if (code == 0) null else entries.find { it.code == code } ?: UNKNOWN
+    }
+}
+
+/** Passed to `onLoadError` when the player rejects an animation. */
+class DotLottieLoadException(val error: DotLottieError) : Exception(error.description)
