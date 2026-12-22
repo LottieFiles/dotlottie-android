@@ -82,12 +82,16 @@ class NetworkLoader(context: Context, private val url: String) : AbstractLoader(
 
 internal fun readCachedContent(cacheDir: File, url: String): DotLottieContent? {
     val jsonFile = File(cacheDir, "${url.hashCode()}.json")
-    if (jsonFile.exists()) {
-        return DotLottieContent.Json(jsonFile.readText())
-    }
     val bytesFile = File(cacheDir, "${url.hashCode()}.bytes")
-    if (bytesFile.exists()) {
-        return DotLottieContent.Binary(bytesFile.readBytes())
+    val hasJson = jsonFile.exists()
+    val hasBytes = bytesFile.exists()
+    // Both files exist only in a cache written before the lookup stopped depending on the
+    // URL suffix, when a file that was never read kept being rewritten. The newer one is
+    // what the URL served last.
+    return when {
+        hasBytes && (!hasJson || bytesFile.lastModified() >= jsonFile.lastModified()) ->
+            DotLottieContent.Binary(bytesFile.readBytes())
+        hasJson -> DotLottieContent.Json(jsonFile.readText())
+        else -> null
     }
-    return null
 }

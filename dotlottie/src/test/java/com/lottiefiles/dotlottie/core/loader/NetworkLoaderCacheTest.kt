@@ -55,6 +55,23 @@ class NetworkLoaderCacheTest {
     }
 
     @Test
+    fun returnsTheNewerFileWhenBothAreCached() {
+        val cacheDir = tempFolder.newFolder("cache")
+        val url = "https://example.com/animations/hero"
+        val json = File(cacheDir, "${url.hashCode()}.json").apply { writeText("""{"v":"5.7.4"}""") }
+        val bytes = File(cacheDir, "${url.hashCode()}.bytes").apply { writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04)) }
+        val now = System.currentTimeMillis()
+
+        json.setLastModified(now - 60_000)
+        bytes.setLastModified(now)
+        assertTrue(readCachedContent(cacheDir, url) is DotLottieContent.Binary)
+
+        json.setLastModified(now)
+        bytes.setLastModified(now - 60_000)
+        assertTrue(readCachedContent(cacheDir, url) is DotLottieContent.Json)
+    }
+
+    @Test
     fun returnsNullWhenCacheIsEmpty() {
         val cacheDir = tempFolder.newFolder("cache")
         val url = "https://example.com/animations/missing"
