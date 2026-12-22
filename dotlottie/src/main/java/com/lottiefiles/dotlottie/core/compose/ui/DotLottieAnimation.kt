@@ -234,8 +234,11 @@ fun DotLottieAnimation(
     LaunchedEffect(animationData, layoutSize) {
         animationData?.let { result ->
             result.onSuccess { data ->
-                if (layoutSize != null) {
-                    init(data, layoutSize!!)
+                // init() releases the current bitmap before it creates the next one, so it
+                // must not run for a size no bitmap can have.
+                val size = layoutSize
+                if (size != null && hasDrawableSize(size.width.toUInt(), size.height.toUInt())) {
+                    init(data, size)
                 }
                 if (initialStateMachineId != null) {
                     if (initialStateMachineId.isNotEmpty()) {
