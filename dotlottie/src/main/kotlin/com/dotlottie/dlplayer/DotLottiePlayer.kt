@@ -18,8 +18,7 @@ class DotLottiePlayer {
     private var nativePtr: Long = 0
     private var currentConfig: Config
 
-    // Config.themeId as of the last config. Callers change and resend the same Config object, so
-    // currentConfig cannot tell whether it changed.
+    // Callers change and resend the same Config object, so currentConfig cannot show a change.
     private var configThemeId: String
     private var stateMachinePtr: Long = 0
     private var nativeBufferAddress: Long = 0
@@ -78,8 +77,7 @@ class DotLottiePlayer {
         return result == 0
     }
 
-    // A new file starts without a theme. The config's goes on here, and the frame the load drew
-    // is drawn again, so the file is never shown without it.
+    // A load clears the theme and draws the first frame without it.
     private fun fileLoaded(result: Int): Boolean {
         val loaded = loaded(result)
         if (loaded && configThemeId.isNotEmpty() && setTheme(configThemeId)) render()
@@ -492,8 +490,7 @@ class DotLottiePlayer {
             config.layout.align[1]
         )
 
-        // Only a new themeId touches the theme. Every option setter sends the whole config, and
-        // must keep a theme or slots set since.
+        // Every option setter resends the whole config. A theme or slots set since must stay.
         if (config.themeId != configThemeId) {
             configThemeId = config.themeId
             if (configThemeId.isEmpty()) resetTheme() else setTheme(configThemeId)

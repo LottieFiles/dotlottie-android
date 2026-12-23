@@ -344,8 +344,7 @@ class DotLottieController {
 
     }
 
-    // [config] keeps the change for init(). The player gets it on top of its current config, which
-    // may have a newer themeId or other options from the composable.
+    // init() sends [config] again after the load, so it needs the change too.
     private fun updateConfig(change: (Config) -> Unit) {
         change(config)
         dlplayer?.let { it.setConfig(it.config().also(change)) }

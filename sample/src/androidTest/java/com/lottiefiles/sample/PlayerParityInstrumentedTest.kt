@@ -106,8 +106,7 @@ class PlayerParityInstrumentedTest {
         assertEquals(overridden, player.getSlot("shape_color"))
     }
 
-    // themes.lottie is a red square with the themes "green" and "blue". Loads it into a player
-    // whose config asks for `themeId`.
+    // themes.lottie is a red square with the themes "green" and "blue".
     private fun loadThemedAnimation(themeId: String) {
         player.destroy()
         player = DotLottiePlayer(createDefaultConfig().apply { this.themeId = themeId })
@@ -116,7 +115,6 @@ class PlayerParityInstrumentedTest {
         assertTrue(player.loadDotlottieData(readTestAsset("themes.lottie")))
     }
 
-    // The color in the middle of the buffer, without drawing again.
     private fun shownColor() = pixelsAt(player.bufferPtr()).get(SIZE * SIZE / 2 + SIZE / 2)
 
     @Test
@@ -126,7 +124,6 @@ class PlayerParityInstrumentedTest {
         assertEquals("green", player.activeThemeId())
         assertEquals(GREEN, shownColor())
 
-        // Every new file, since a load clears the theme.
         assertTrue(player.setTheme("blue"))
         assertTrue(player.loadDotlottieData(readTestAsset("themes.lottie")))
         assertEquals("green", player.activeThemeId())
@@ -138,7 +135,6 @@ class PlayerParityInstrumentedTest {
         loadThemedAnimation(themeId = "")
         assertEquals(RED, shownColor())
 
-        // Nor does a theme the file does not have fail the load.
         loadThemedAnimation(themeId = "missing")
         assertEquals("", player.activeThemeId())
         assertEquals(RED, shownColor())
@@ -168,7 +164,7 @@ class PlayerParityInstrumentedTest {
     fun changingTheThemeOfTheConfigAppliesIt() {
         loadThemedAnimation(themeId = "green")
 
-        // The same Config object, changed and sent again as the drawable does.
+        // The same Config object, as the drawable does.
         val config = player.config()
         config.themeId = "blue"
         player.setConfig(config)
@@ -405,7 +401,7 @@ class PlayerParityInstrumentedTest {
     private companion object {
         const val SIZE = 128
 
-        // As the player writes them, ABGR.
+        // ABGR
         const val RED = 0xFF0000FF.toInt()
         const val GREEN = 0xFF00FF00.toInt()
 
