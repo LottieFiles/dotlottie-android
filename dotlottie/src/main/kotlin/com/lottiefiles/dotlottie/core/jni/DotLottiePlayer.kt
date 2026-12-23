@@ -49,8 +49,7 @@ object DotLottiePlayer {
         mode: Int, speed: Float, loop: Boolean, loopCount: Int,
         autoplay: Boolean, useFrameInterpolation: Boolean, backgroundColor: Int,
         hasSegment: Boolean, segmentStart: Float, segmentEnd: Float,
-        marker: String?, fit: Int, alignX: Float, alignY: Float,
-        themeId: String?
+        marker: String?, fit: Int, alignX: Float, alignY: Float
     ): Long
 
     @JvmStatic
@@ -58,8 +57,7 @@ object DotLottiePlayer {
         ptr: Long, mode: Int, speed: Float, loop: Boolean, loopCount: Int,
         autoplay: Boolean, useFrameInterpolation: Boolean, backgroundColor: Int,
         hasSegment: Boolean, segmentStart: Float, segmentEnd: Float,
-        marker: String?, fit: Int, alignX: Float, alignY: Float,
-        themeId: String?
+        marker: String?, fit: Int, alignX: Float, alignY: Float
     ): Int
 
     @JvmStatic
