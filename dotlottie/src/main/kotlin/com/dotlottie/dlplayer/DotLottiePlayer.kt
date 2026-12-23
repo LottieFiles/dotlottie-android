@@ -17,6 +17,9 @@ import org.json.JSONArray
 class DotLottiePlayer {
     private var nativePtr: Long = 0
     private var currentConfig: Config
+
+    // Callers change and resend the same Config object, so currentConfig cannot show a change.
+    private var configThemeId: String
     private var stateMachinePtr: Long = 0
     private var nativeBufferAddress: Long = 0
     private var nativeBufferWidth: Int = 0
@@ -41,6 +44,7 @@ class DotLottiePlayer {
 
     constructor(config: Config) {
         this.currentConfig = config
+        configThemeId = config.themeId
         nativePtr = createPlayerWithConfig(config)
     }
 
@@ -60,8 +64,7 @@ class DotLottiePlayer {
             config.marker.ifEmpty { null },
             config.layout.fit.value,
             config.layout.align[0],
-            config.layout.align[1],
-            config.themeId.ifEmpty { null }
+            config.layout.align[1]
         )
     }
 
@@ -74,12 +77,19 @@ class DotLottiePlayer {
         return result == 0
     }
 
+    // A load clears the theme and draws the first frame without it.
+    private fun fileLoaded(result: Int): Boolean {
+        val loaded = loaded(result)
+        if (loaded && configThemeId.isNotEmpty() && setTheme(configThemeId)) render()
+        return loaded
+    }
+
     /** Loads Lottie JSON. Set a render target first. */
     fun loadAnimationData(data: String): Boolean =
-        loaded(JNI.nativeLoadAnimationData(nativePtr, data))
+        fileLoaded(JNI.nativeLoadAnimationData(nativePtr, data))
 
     fun loadAnimationPath(path: String): Boolean =
-        loaded(JNI.nativeLoadAnimationPath(nativePtr, path))
+        fileLoaded(JNI.nativeLoadAnimationPath(nativePtr, path))
 
     /** Switches to another animation of the loaded .lottie file. */
     fun loadAnimation(id: String): Boolean =
@@ -87,7 +97,7 @@ class DotLottiePlayer {
 
     /** Loads a .lottie file. Set a render target first. */
     fun loadDotlottieData(data: ByteArray): Boolean =
-        loaded(JNI.nativeLoadDotLottieData(nativePtr, data))
+        fileLoaded(JNI.nativeLoadDotLottieData(nativePtr, data))
 
     /**
      * Sets the resolver for assets the player cannot load itself (remote URLs, external paths).
@@ -477,9 +487,14 @@ class DotLottiePlayer {
             config.marker.ifEmpty { null },
             config.layout.fit.value,
             config.layout.align[0],
-            config.layout.align[1],
-            config.themeId.ifEmpty { null }
+            config.layout.align[1]
         )
+
+        // Every option setter resends the whole config, so an unchanged themeId must not undo setTheme().
+        if (config.themeId != configThemeId) {
+            configThemeId = config.themeId
+            if (configThemeId.isEmpty()) resetTheme() else setTheme(configThemeId)
+        }
     }
 
     // ==================== Manifest & Markers ====================

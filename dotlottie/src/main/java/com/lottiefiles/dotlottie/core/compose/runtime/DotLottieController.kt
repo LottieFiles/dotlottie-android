@@ -344,14 +344,17 @@ class DotLottieController {
 
     }
 
+    private fun updateConfig(change: (Config) -> Unit) {
+        change(config)
+        dlplayer?.let { it.setConfig(it.config().also(change)) }
+    }
+
     fun setSegment(firstFrame: Float, lastFrame: Float) {
-        config.segment = listOf(firstFrame, lastFrame)
-        dlplayer?.setConfig(config)
+        updateConfig { it.segment = listOf(firstFrame, lastFrame) }
     }
 
     fun setLoop(loop: Boolean) {
-        config.loopAnimation = loop
-        dlplayer?.setConfig(config)
+        updateConfig { it.loopAnimation = loop }
     }
 
     fun freeze() {
@@ -369,13 +372,11 @@ class DotLottieController {
     }
 
     fun setSpeed(speed: Float) {
-        config.speed = speed
-        dlplayer?.setConfig(config)
+        updateConfig { it.speed = speed }
     }
 
     fun setLoopCount(loopCount: UInt) {
-        config.loopCount = loopCount
-        dlplayer?.setConfig(config)
+        updateConfig { it.loopCount = loopCount }
     }
 
     fun setMarker(marker: String) {
