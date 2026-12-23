@@ -490,7 +490,7 @@ class DotLottiePlayer {
             config.layout.align[1]
         )
 
-        // Every option setter resends the whole config. A theme or slots set since must stay.
+        // Every option setter resends the whole config, so an unchanged themeId must not undo setTheme().
         if (config.themeId != configThemeId) {
             configThemeId = config.themeId
             if (configThemeId.isEmpty()) resetTheme() else setTheme(configThemeId)

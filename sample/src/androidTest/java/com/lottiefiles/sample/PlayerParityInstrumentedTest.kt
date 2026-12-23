@@ -164,7 +164,6 @@ class PlayerParityInstrumentedTest {
     fun changingTheThemeOfTheConfigAppliesIt() {
         loadThemedAnimation(themeId = "green")
 
-        // The same Config object, as the drawable does.
         val config = player.config()
         config.themeId = "blue"
         player.setConfig(config)

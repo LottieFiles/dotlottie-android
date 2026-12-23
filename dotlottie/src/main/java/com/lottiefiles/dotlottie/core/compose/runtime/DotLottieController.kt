@@ -344,7 +344,6 @@ class DotLottieController {
 
     }
 
-    // init() sends [config] again after the load, so it needs the change too.
     private fun updateConfig(change: (Config) -> Unit) {
         change(config)
         dlplayer?.let { it.setConfig(it.config().also(change)) }
