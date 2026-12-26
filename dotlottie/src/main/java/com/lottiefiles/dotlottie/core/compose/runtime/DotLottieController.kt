@@ -14,6 +14,7 @@ import com.dotlottie.dlplayer.Mode
 import com.dotlottie.dlplayer.OpenUrlPolicy
 import com.dotlottie.dlplayer.createDefaultOpenUrlPolicy
 import com.dotlottie.dlplayer.createDefaultConfig
+import com.lottiefiles.dotlottie.core.script.DotLottieScript
 import com.lottiefiles.dotlottie.core.util.DotLottieEventListener
 import com.lottiefiles.dotlottie.core.util.InternalDotLottieApi
 import com.lottiefiles.dotlottie.core.util.LayoutUtil
@@ -50,7 +51,14 @@ class DotLottieController {
     private val _currentState = MutableStateFlow(DotLottiePlayerState.INITIAL)
     val currentState: StateFlow<DotLottiePlayerState> = _currentState.asStateFlow()
 
+    /**
+     * The script of the .lottie, if it has one: its inputs, and what it tells. `DotLottieGLAnimation`
+     * runs scripts, and the other composables do not.
+     */
+    val script = DotLottieScript()
+
     private var shouldPlayOnInit = false
+    private var volume: Float? = null
 
     private val _width = MutableStateFlow(0u)
     val width: StateFlow<UInt> = _width.asStateFlow()
@@ -288,6 +296,7 @@ class DotLottieController {
     fun setPlayerInstance(player: DotLottiePlayer, config: Config) {
         runCatching { dlplayer?.destroy() }
         dlplayer = player
+        volume?.let(player::setAudioVolume)
         this.config = config
         isDestroyed = false
     }
@@ -412,6 +421,7 @@ class DotLottieController {
     }
 
     fun setAudioVolume(volume: Float) {
+        this.volume = volume
         dlplayer?.setAudioVolume(volume)
     }
 

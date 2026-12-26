@@ -1,9 +1,9 @@
 package com.lottiefiles.dotlottie.core.util
 
-import DotLottieLoader
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.LifecycleOwner
+import com.lottiefiles.dotlottie.core.loader.DotLottieLoader
 import com.lottiefiles.dotlottie.core.loader.DotLottieResult
 import okio.BufferedSource
 import java.io.File

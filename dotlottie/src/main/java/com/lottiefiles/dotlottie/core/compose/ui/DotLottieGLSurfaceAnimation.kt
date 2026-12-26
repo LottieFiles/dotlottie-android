@@ -64,7 +64,7 @@ internal fun DotLottieGLSurfaceAnimation(
             .build()
     }
 
-    // Reload content when source changes
+    // Load the content, and again when the source changes
     LaunchedEffect(source) {
         glWidgetRef[0]?.load(buildViewConfig())
     }
@@ -111,6 +111,7 @@ internal fun DotLottieGLSurfaceAnimation(
         factory = { ctx ->
             GLWidget(ctx).also { widget ->
                 glWidgetRef[0] = widget
+                widget.script = rController.script
 
                 // Add event listeners
                 eventListeners.forEach { widget.addEventListener(it) }
@@ -120,9 +121,6 @@ internal fun DotLottieGLSurfaceAnimation(
                     rController.setPlayerInstance(player, config)
                     rController.init()
                 }
-
-                // Load content
-                widget.load(buildViewConfig())
             }
         },
         update = { _ ->

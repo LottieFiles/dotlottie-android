@@ -35,6 +35,7 @@ dotlottieRust {
          "audio-flac",           // FLAC audio decoding
          "audio-ogg",            // OGG Vorbis audio decoding
          "audio-m4a",            // M4A/AAC audio decoding
+         "script",               // scripts in .lottie files, on arm64-v8a and x86_64
      )
 
     // ─── Optional: build only specific CPU architectures ──────────────────────

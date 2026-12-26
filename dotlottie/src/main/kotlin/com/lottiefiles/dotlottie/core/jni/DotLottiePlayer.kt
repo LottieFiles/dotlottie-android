@@ -441,6 +441,53 @@ object DotLottiePlayer {
     @JvmStatic
     external fun nativeStateMachineGetInputs(smPtr: Long): Array<String?>?
 
+    // ==================== Scripts ====================
+
+    // Texts cross as UTF-8: JNI's own strings have no characters of four bytes, such as emoji.
+
+    @JvmStatic
+    external fun nativeSetScriptThreads(count: Int): Int
+
+    @JvmStatic
+    external fun nativeSetAutoplayScripts(ptr: Long, autoplay: Boolean): Int
+
+    @JvmStatic
+    external fun nativeLoadScript(ptr: Long, id: ByteArray): Int
+
+    @JvmStatic
+    external fun nativeUnloadScript(ptr: Long): Int
+
+    @JvmStatic
+    external fun nativeIsScriptRunning(ptr: Long): Boolean
+
+    @JvmStatic
+    external fun nativeGetScriptError(ptr: Long): ByteArray?
+
+    @JvmStatic
+    external fun nativePollScriptLog(ptr: Long): ByteArray?
+
+    @JvmStatic
+    external fun nativeScriptDeviceEvent(
+        ptr: Long, kind: Int, modifiers: Int, pointer: Int, code: Int,
+        x: Float, y: Float, dx: Float, dy: Float, pressure: Float, age: Float
+    ): Int
+
+    /** [bits] is what fits 32 bits. A text is in [text] and a list in [numbers]. */
+    @JvmStatic
+    external fun nativeSetScriptInput(
+        ptr: Long, id: ByteArray, kind: Int, bits: Int, text: ByteArray?, numbers: FloatArray?
+    ): Int
+
+    /** Fills [scalar] with the kind and what fits 32 bits, and `parts[1]` with a text or a list. */
+    @JvmStatic
+    external fun nativeGetScriptInput(
+        ptr: Long, id: ByteArray, scalar: IntArray, parts: Array<Any?>
+    ): Boolean
+
+    /** The same for the next input that the script has set. `parts[0]` is its id. */
+    @JvmStatic
+    external fun nativePollScriptInput(ptr: Long, scalar: IntArray, parts: Array<Any?>): Boolean
+
     // ==================== HardwareBuffer FBO ====================
 
     @JvmStatic

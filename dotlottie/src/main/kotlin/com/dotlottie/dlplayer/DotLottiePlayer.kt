@@ -774,6 +774,83 @@ class DotLottiePlayer {
     fun stateMachineLoad(id: String) = loadStateMachine(id)
     fun stateMachineLoadData(data: String) = loadStateMachineData(data)
 
+    // ==================== Scripts ====================
+
+    // The script that the manifest says starts with the file does so as the file is loaded, if
+    // the player has a target to draw to by then. An input that is set before is kept for it.
+    // What fails is told by [scriptError].
+
+    /** Whether files that are loaded from now on start their script. They do unless told not to. */
+    fun setAutoplayScripts(autoplay: Boolean): Boolean =
+        JNI.nativeSetAutoplayScripts(nativePtr, autoplay) == 0
+
+    /** Starts a script of the loaded .lottie by its id, in place of the one that runs. */
+    fun loadScript(id: String): Boolean =
+        JNI.nativeLoadScript(nativePtr, id.encodeToByteArray()) == 0
+
+    fun unloadScript(): Boolean = JNI.nativeUnloadScript(nativePtr) == 0
+
+    /** While one runs, go on calling [tick], also when no animation plays. */
+    fun isScriptRunning(): Boolean = JNI.nativeIsScriptRunning(nativePtr)
+
+    /** Why the last script did not start or was stopped, or null if nothing went wrong. */
+    fun scriptError(): String? = JNI.nativeGetScriptError(nativePtr)?.decodeToString()
+
+    /** The next line that the script logged, or null. */
+    fun pollScriptLog(): String? = JNI.nativePollScriptLog(nativePtr)?.decodeToString()
+
+    /** Tells the script of something that happened, for the [tick] with this [frameTimeNanos]. */
+    fun scriptDeviceEvent(event: ScriptDeviceEvent, frameTimeNanos: Long): Boolean =
+        JNI.nativeScriptDeviceEvent(
+            nativePtr, event.kind, event.modifiers, event.pointer, event.code,
+            event.x, event.y, event.dx, event.dy, event.pressure,
+            maxOf(0L, frameTimeNanos - event.timeNanos) * NS_TO_SEC
+        ) == 0
+
+    /** @return false if the script that runs has no such input, or one of another kind. */
+    fun setScriptInput(id: String, value: ScriptInputValue): Boolean {
+        val (kind, bits) = when (value) {
+            is ScriptInputValue.Number -> ScriptInputValue.NUMBER to value.value.toRawBits()
+            is ScriptInputValue.Bool -> ScriptInputValue.BOOLEAN to if (value.value) 1 else 0
+            is ScriptInputValue.Color -> ScriptInputValue.COLOR to argbToRgba(value.value)
+            is ScriptInputValue.Choice -> ScriptInputValue.CHOICE to value.value
+            is ScriptInputValue.Trigger -> ScriptInputValue.TRIGGER to value.times
+            is ScriptInputValue.Text -> ScriptInputValue.TEXT to 0
+            is ScriptInputValue.Numbers -> ScriptInputValue.NUMBERS to 0
+        }
+        return JNI.nativeSetScriptInput(
+            nativePtr, id.encodeToByteArray(), kind, bits,
+            (value as? ScriptInputValue.Text)?.value?.encodeToByteArray(),
+            (value as? ScriptInputValue.Numbers)?.value?.toFloatArray()
+        ) == 0
+    }
+
+    /** What an input of the script that runs is now, whoever set it. */
+    fun scriptInput(id: String): ScriptInputValue? {
+        val scalar = IntArray(2)
+        val parts = arrayOfNulls<Any>(2)
+        if (!JNI.nativeGetScriptInput(nativePtr, id.encodeToByteArray(), scalar, parts)) return null
+        return ScriptInputValue.of(scalar[0], scalar[1], parts[1])
+    }
+
+    /** The next input that the script has set. Call it after each [tick] until it is null. */
+    fun pollScriptInput(): ScriptInputChange? {
+        if (!JNI.nativePollScriptInput(nativePtr, scriptScalar, scriptParts)) return null
+        val id = (scriptParts[0] as ByteArray).decodeToString()
+        val value = ScriptInputValue.of(scriptScalar[0], scriptScalar[1], scriptParts[1])
+        scriptParts.fill(null)
+        return value?.let { ScriptInputChange(id, it) }
+    }
+
+    // Kept, as [pollScriptInput] is called in every frame.
+    private val scriptScalar = IntArray(2)
+    private val scriptParts = arrayOfNulls<Any>(2)
+
+    /** Has the next [tick] go on from where the last one was, however long ago that is. */
+    internal fun forgetLastTick() {
+        lastPlayerFrameTimeNanos = 0
+    }
+
     // ==================== Lifecycle ====================
 
     fun destroy() {
@@ -807,6 +884,13 @@ class DotLottiePlayer {
             return JNI.nativeSetThreads(threads.toInt()) == 0
         }
 
+        /**
+         * Limits how many threads the scripts of all players use. It is as many as there are
+         * cores, up to 8, unless this is called.
+         */
+        @JvmStatic
+        fun setScriptThreads(count: Int): Boolean = JNI.nativeSetScriptThreads(count) == 0
+
         /** Creates a player for a view that was given its own `threads` value. */
         internal fun create(config: Config, threads: UInt?): DotLottiePlayer {
             if (threads != null && !setThreads(threads)) {
@@ -816,7 +900,8 @@ class DotLottiePlayer {
                         "count. Call DotLottiePlayer.setThreads() before creating the first player.",
                 )
             }
-            return DotLottiePlayer(config)
+            // A view that runs scripts turns them on: one that starts in any other would stand still.
+            return DotLottiePlayer(config).apply { setAutoplayScripts(false) }
         }
 
         @Deprecated(
@@ -826,7 +911,7 @@ class DotLottiePlayer {
         )
         @JvmStatic
         fun withThreads(config: Config, threads: UInt): DotLottiePlayer {
-            return create(config, threads)
+            return create(config, threads).apply { setAutoplayScripts(true) }
         }
 
         @JvmStatic

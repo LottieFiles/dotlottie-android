@@ -478,6 +478,32 @@ dotLottieAnimationView.addEventListener(eventListener)
 dotLottieAnimationView.addStateMachineEventListener(stateMachineListener)
 ```
 
+## Scripts
+
+A `.lottie` can have a script in it, which draws, plays animations and sounds, and reacts to touches and keys. `DotLottieGLAnimation` runs scripts, as a view and as a composable, on `arm64-v8a` and `x86_64`. What the app gives a script and what it hears from it goes through `script`, which the view and `DotLottieController` have:
+
+```kotlin
+val controller = remember { DotLottieController() }
+
+DotLottieGLAnimation(
+    source = DotLottieSource.Asset("dial.lottie"),
+    autoplay = true,
+    controller = controller,
+)
+
+controller.script.setNumber("value", 40f)
+controller.script.addListener(object : ScriptEventListener {
+    override fun onInputChange(id: String, value: ScriptInputValue) { /* the script set it */ }
+    override fun onError(message: String) { /* it did not start, or was stopped */ }
+})
+```
+
+- The manifest of the `.lottie` lists the inputs of its script. One that is set before the file is loaded is there as the script starts.
+- `script.captureInput = true` gives the script the touches and keys to itself, as a game wants it.
+- `script.autoplay = false` has a script wait until `script.load(id)`. There is no limit on how long a script may take, and all GL views draw on one thread, so do this for files that you do not trust.
+
+The app in [`sample-scripts`](sample-scripts) shows five of them.
+
 ## Building from Source with Custom Flags
 
 This repo includes a Gradle plugin that lets you compile [dotlottie-rs](https://github.com/LottieFiles/dotlottie-rs) directly from source with custom Rust feature flags. This is useful when you need a trimmed-down binary (smaller APK) or want to enable or disable specific capabilities.
@@ -519,6 +545,7 @@ dotlottieRust {
         "audio-flac",             // FLAC audio decoding
         "audio-ogg",              // OGG Vorbis audio decoding
         "audio-m4a",              // M4A/AAC audio decoding
+        "script",                 // scripts in .lottie files, on arm64-v8a and x86_64
     )
 
     // Build only specific CPU architectures (default: all four).
@@ -554,6 +581,7 @@ Built `.so` files are written to `dotlottie/src/main/jniLibs/` and the C header 
 | `tvg-lottie-expressions` | Lottie expression evaluation | included |
 | `tvg-threads` | Multi-threaded rendering | included |
 | `tvg-simd` | NEON kernels on `arm64-v8a` and `armeabi-v7a` | included |
+| `script` | Scripts in `.lottie` files, on `arm64-v8a` and `x86_64` | included |
 
 > **Note:** `tvg`, `tvg-sw`, and `c_api` are always compiled in and cannot be removed.
 

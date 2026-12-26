@@ -565,7 +565,7 @@ class DotLottieDrawable(
         return dlPlayer?.manifest()
     }
 
-    fun addEventListenter(listener: DotLottieEventListener) {
+    fun addEventListener(listener: DotLottieEventListener) {
         if (!dotLottieEventListener.contains(listener)) {
             dotLottieEventListener.add(listener)
         }

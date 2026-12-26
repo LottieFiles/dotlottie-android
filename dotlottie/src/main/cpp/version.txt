@@ -1,2 +1,2 @@
-dlplayer-version=0.1.62-6258049d
+dlplayer-version=0.1.62-89d3a4f4
 api-type=c-api

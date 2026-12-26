@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Scripts" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+    <color name="page">#030712</color>
+</resources>

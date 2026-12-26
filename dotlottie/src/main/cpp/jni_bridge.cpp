@@ -238,6 +238,28 @@ static void nativeGlFinish(JNIEnv *env, jclass);
 // Android JVM context for audio
 static void nativeInitAndroid(JNIEnv *env, jclass, jobject ctx);
 
+// Scripts
+static jint nativeSetScriptThreads(JNIEnv *env, jclass, jint count);
+static jint nativeSetAutoplayScripts(JNIEnv *env, jclass, jlong ptr,
+                                     jboolean autoplay);
+static jint nativeLoadScript(JNIEnv *env, jclass, jlong ptr, jbyteArray id);
+static jint nativeUnloadScript(JNIEnv *env, jclass, jlong ptr);
+static jboolean nativeIsScriptRunning(JNIEnv *env, jclass, jlong ptr);
+static jbyteArray nativeGetScriptError(JNIEnv *env, jclass, jlong ptr);
+static jbyteArray nativePollScriptLog(JNIEnv *env, jclass, jlong ptr);
+static jint nativeScriptDeviceEvent(JNIEnv *env, jclass, jlong ptr, jint kind,
+                                    jint modifiers, jint pointer, jint code,
+                                    jfloat x, jfloat y, jfloat dx, jfloat dy,
+                                    jfloat pressure, jfloat age);
+static jint nativeSetScriptInput(JNIEnv *env, jclass, jlong ptr, jbyteArray id,
+                                 jint kind, jint bits, jbyteArray text,
+                                 jfloatArray numbers);
+static jboolean nativeGetScriptInput(JNIEnv *env, jclass, jlong ptr,
+                                     jbyteArray id, jintArray scalar,
+                                     jobjectArray parts);
+static jboolean nativePollScriptInput(JNIEnv *env, jclass, jlong ptr,
+                                      jintArray scalar, jobjectArray parts);
+
 } // extern "C"
 
 // ==================== Helper: C API string getters ====================
@@ -276,6 +298,31 @@ static jstring readJString(JNIEnv *env, Get get, const char *fallback) {
     return fallback ? env->NewStringUTF(fallback) : nullptr;
   }
   return env->NewStringUTF(value.c_str());
+}
+
+// ==================== Helper: UTF-8 as bytes ====================
+
+// NewStringUTF and GetStringUTFChars use Java's own form of UTF-8, which has no
+// characters of four bytes: an emoji ends the process. So the texts of scripts
+// cross as bytes, and Kotlin decodes them.
+
+static std::string readBytes(JNIEnv *env, jbyteArray bytes) {
+  std::string out;
+  if (bytes != nullptr) {
+    out.resize(static_cast<size_t>(env->GetArrayLength(bytes)));
+    env->GetByteArrayRegion(bytes, 0, static_cast<jsize>(out.size()),
+                            reinterpret_cast<jbyte *>(&out[0]));
+  }
+  return out;
+}
+
+static jbyteArray newBytes(JNIEnv *env, const char *data, size_t len) {
+  jbyteArray bytes = env->NewByteArray(static_cast<jsize>(len));
+  if (bytes != nullptr && len > 0) {
+    env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(len),
+                            reinterpret_cast<const jbyte *>(data));
+  }
+  return bytes;
 }
 
 // ==================== Player Lifecycle ====================
@@ -1793,7 +1840,202 @@ void nativeInitAndroid(JNIEnv *env, jclass, jobject ctx) {
 
 // ==================== JNI Method Tables ====================
 
+// ==================== Scripts ====================
+
+jint nativeSetScriptThreads(JNIEnv *env, jclass, jint count) {
+  return static_cast<jint>(
+      dotlottie_set_script_threads(static_cast<uint32_t>(count)));
+}
+
+jint nativeSetAutoplayScripts(JNIEnv *env, jclass, jlong ptr,
+                              jboolean autoplay) {
+  return static_cast<jint>(dotlottie_set_autoplay_scripts(
+      reinterpret_cast<DotLottiePlayer *>(ptr), autoplay));
+}
+
+jint nativeLoadScript(JNIEnv *env, jclass, jlong ptr, jbyteArray id) {
+  return static_cast<jint>(
+      dotlottie_load_script(reinterpret_cast<DotLottiePlayer *>(ptr),
+                            readBytes(env, id).c_str()));
+}
+
+jint nativeUnloadScript(JNIEnv *env, jclass, jlong ptr) {
+  return static_cast<jint>(
+      dotlottie_unload_script(reinterpret_cast<DotLottiePlayer *>(ptr)));
+}
+
+jboolean nativeIsScriptRunning(JNIEnv *env, jclass, jlong ptr) {
+  return dotlottie_is_script_running(reinterpret_cast<DotLottiePlayer *>(ptr));
+}
+
+jbyteArray nativeGetScriptError(JNIEnv *env, jclass, jlong ptr) {
+  std::string why;
+  bool isThere = readString(
+      [&](char *buffer, uintptr_t capacity, uintptr_t *size) {
+        return dotlottie_get_script_error(
+            reinterpret_cast<DotLottiePlayer *>(ptr), buffer, capacity, size);
+      },
+      why);
+  return isThere ? newBytes(env, why.data(), why.size()) : nullptr;
+}
+
+jbyteArray nativePollScriptLog(JNIEnv *env, jclass, jlong ptr) {
+  const char *line = nullptr;
+  if (dotlottie_poll_script_log(reinterpret_cast<DotLottiePlayer *>(ptr),
+                                &line) != 1) {
+    return nullptr;
+  }
+  return newBytes(env, line, strlen(line));
+}
+
+jint nativeScriptDeviceEvent(JNIEnv *env, jclass, jlong ptr, jint kind,
+                             jint modifiers, jint pointer, jint code, jfloat x,
+                             jfloat y, jfloat dx, jfloat dy, jfloat pressure,
+                             jfloat age) {
+  dotlottieDotLottieInputEvent event = {};
+  event.kind = static_cast<uint8_t>(kind);
+  event.modifiers = static_cast<uint8_t>(modifiers);
+  event.pointer = static_cast<uint16_t>(pointer);
+  event.code = static_cast<uint32_t>(code);
+  event.x = x;
+  event.y = y;
+  event.dx = dx;
+  event.dy = dy;
+  event.pressure = pressure;
+  event.age = age;
+  return static_cast<jint>(dotlottie_script_device_event(
+      reinterpret_cast<DotLottiePlayer *>(ptr), &event, 1));
+}
+
+jint nativeSetScriptInput(JNIEnv *env, jclass, jlong ptr, jbyteArray id,
+                          jint kind, jint bits, jbyteArray text,
+                          jfloatArray numbers) {
+  dotlottieDotLottieScriptInput input = {};
+  input.kind = static_cast<uint32_t>(kind);
+  std::string characters;
+  jfloat *list = nullptr;
+  switch (kind) {
+  case dotlottieDotLottieScriptInputKind_Number:
+    memcpy(&input.data.number, &bits, sizeof(bits));
+    break;
+  case dotlottieDotLottieScriptInputKind_Boolean:
+    input.data.boolean = bits != 0;
+    break;
+  case dotlottieDotLottieScriptInputKind_Color:
+    input.data.color = static_cast<uint32_t>(bits);
+    break;
+  case dotlottieDotLottieScriptInputKind_Choice:
+    input.data.choice = static_cast<uint32_t>(bits);
+    break;
+  case dotlottieDotLottieScriptInputKind_Trigger:
+    input.data.trigger = static_cast<uint32_t>(bits);
+    break;
+  case dotlottieDotLottieScriptInputKind_Text:
+    characters = readBytes(env, text);
+    input.data.text.data = characters.data();
+    input.data.text.len = characters.size();
+    break;
+  case dotlottieDotLottieScriptInputKind_Numbers:
+    list = env->GetFloatArrayElements(numbers, nullptr);
+    if (list == nullptr) {
+      return static_cast<jint>(dotlottieDotLottieResult::Error);
+    }
+    input.data.numbers.data = list;
+    input.data.numbers.len = static_cast<size_t>(env->GetArrayLength(numbers));
+    break;
+  }
+  jint result = static_cast<jint>(
+      dotlottie_set_script_input(reinterpret_cast<DotLottiePlayer *>(ptr),
+                                 readBytes(env, id).c_str(), &input));
+  if (list != nullptr) {
+    env->ReleaseFloatArrayElements(numbers, list, JNI_ABORT);
+  }
+  return result;
+}
+
+// Writes the kind and what fits 32 bits to `scalar`, and a text or a list to the
+// second of `parts`.
+static void writeScriptInput(JNIEnv *env,
+                             const dotlottieDotLottieScriptInput &input,
+                             jintArray scalar, jobjectArray parts) {
+  jint bits = 0;
+  switch (input.kind) {
+  case dotlottieDotLottieScriptInputKind_Number:
+    memcpy(&bits, &input.data.number, sizeof(bits));
+    break;
+  case dotlottieDotLottieScriptInputKind_Boolean:
+    bits = input.data.boolean ? 1 : 0;
+    break;
+  case dotlottieDotLottieScriptInputKind_Color:
+    bits = static_cast<jint>(input.data.color);
+    break;
+  case dotlottieDotLottieScriptInputKind_Choice:
+    bits = static_cast<jint>(input.data.choice);
+    break;
+  case dotlottieDotLottieScriptInputKind_Trigger:
+    bits = static_cast<jint>(input.data.trigger);
+    break;
+  case dotlottieDotLottieScriptInputKind_Text:
+    env->SetObjectArrayElement(
+        parts, 1, newBytes(env, input.data.text.data, input.data.text.len));
+    break;
+  case dotlottieDotLottieScriptInputKind_Numbers: {
+    jsize len = static_cast<jsize>(input.data.numbers.len);
+    jfloatArray list = env->NewFloatArray(len);
+    if (list != nullptr && len > 0) {
+      env->SetFloatArrayRegion(list, 0, len, input.data.numbers.data);
+    }
+    env->SetObjectArrayElement(parts, 1, list);
+    break;
+  }
+  }
+  const jint both[2] = {static_cast<jint>(input.kind), bits};
+  env->SetIntArrayRegion(scalar, 0, 2, both);
+}
+
+jboolean nativeGetScriptInput(JNIEnv *env, jclass, jlong ptr, jbyteArray id,
+                              jintArray scalar, jobjectArray parts) {
+  dotlottieDotLottieScriptInput input = {};
+  if (dotlottie_get_script_input(reinterpret_cast<DotLottiePlayer *>(ptr),
+                                 readBytes(env, id).c_str(), &input) !=
+      dotlottieDotLottieResult::Success) {
+    return JNI_FALSE;
+  }
+  writeScriptInput(env, input, scalar, parts);
+  return JNI_TRUE;
+}
+
+// The first of `parts` is the id.
+jboolean nativePollScriptInput(JNIEnv *env, jclass, jlong ptr, jintArray scalar,
+                               jobjectArray parts) {
+  const char *id = nullptr;
+  dotlottieDotLottieScriptInput input = {};
+  if (dotlottie_poll_script_input(reinterpret_cast<DotLottiePlayer *>(ptr), &id,
+                                  &input) != 1) {
+    return JNI_FALSE;
+  }
+  env->SetObjectArrayElement(parts, 0, newBytes(env, id, strlen(id)));
+  writeScriptInput(env, input, scalar, parts);
+  return JNI_TRUE;
+}
+
 static JNINativeMethod playerMethods[] = {
+    // Scripts
+    {"nativeSetScriptThreads", "(I)I", (void *)nativeSetScriptThreads},
+    {"nativeSetAutoplayScripts", "(JZ)I", (void *)nativeSetAutoplayScripts},
+    {"nativeLoadScript", "(J[B)I", (void *)nativeLoadScript},
+    {"nativeUnloadScript", "(J)I", (void *)nativeUnloadScript},
+    {"nativeIsScriptRunning", "(J)Z", (void *)nativeIsScriptRunning},
+    {"nativeGetScriptError", "(J)[B", (void *)nativeGetScriptError},
+    {"nativePollScriptLog", "(J)[B", (void *)nativePollScriptLog},
+    {"nativeScriptDeviceEvent", "(JIIIIFFFFFF)I",
+     (void *)nativeScriptDeviceEvent},
+    {"nativeSetScriptInput", "(J[BII[B[F)I", (void *)nativeSetScriptInput},
+    {"nativeGetScriptInput", "(J[B[I[Ljava/lang/Object;)Z",
+     (void *)nativeGetScriptInput},
+    {"nativePollScriptInput", "(J[I[Ljava/lang/Object;)Z",
+     (void *)nativePollScriptInput},
+
     // Player lifecycle
     {"nativeSetThreads", "(I)I", (void *)nativeSetThreads},
     {"nativeNewPlayer", "()J", (void *)nativeNewPlayer},

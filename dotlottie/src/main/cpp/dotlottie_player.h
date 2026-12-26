@@ -19,6 +19,11 @@ typedef struct dotlottieDotLottieConfig DotLottieConfig;
 #define DOTLOTTIE_SUCCESS 0
 
 
+/**
+ * How many frames, of 48,000 in a second, a block has.
+ */
+#define dotlottieMixing_FRAMES dotlottieBLOCK
+
 typedef enum dotlottieDotLottieResult {
   Success = 0,
   Error = 1,
@@ -43,6 +48,19 @@ typedef enum dotlottieDotLottieResult {
    * The animation data is not Lottie JSON the renderer can load.
    */
   InvalidAnimation = 10,
+  /**
+   * The data is not a script this player can run, or its `init` failed.
+   */
+  InvalidScript = 11,
+  /**
+   * The script was built with SIMD, which the engine here does not have. Load its
+   * build without.
+   */
+  SimdUnsupported = 12,
+  /**
+   * The .lottie has no script with that id, or none is loaded.
+   */
+  ScriptNotFound = 13,
 } dotlottieDotLottieResult;
 
 typedef enum dotlottieMode {
@@ -108,6 +126,46 @@ typedef enum dotlottieStateMachineEventType {
 } dotlottieStateMachineEventType;
 
 /**
+ * What a [`DotLottieInputEvent`] is of.
+ *
+ */
+typedef enum dotlottieDotLottieInputKind {
+  dotlottieDotLottieInputKind_PointerMove = 1,
+  dotlottieDotLottieInputKind_PointerDown = 2,
+  dotlottieDotLottieInputKind_PointerUp = 3,
+  /**
+   * The mouse left the canvas.
+   */
+  dotlottieDotLottieInputKind_PointerLeave = 4,
+  /**
+   * The system took the finger over, for a gesture of its own.
+   */
+  dotlottieDotLottieInputKind_PointerCancel = 5,
+  dotlottieDotLottieInputKind_Wheel = 6,
+  dotlottieDotLottieInputKind_KeyDown = 7,
+  dotlottieDotLottieInputKind_KeyUp = 8,
+  dotlottieDotLottieInputKind_Text = 9,
+  /**
+   * The app lost the focus: nothing is held any more.
+   */
+  dotlottieDotLottieInputKind_Blur = 10,
+} dotlottieDotLottieInputKind;
+
+/**
+ * What a [`DotLottieScriptInput`] is of, and which member of its data is.
+ *
+ */
+typedef enum dotlottieDotLottieScriptInputKind {
+  dotlottieDotLottieScriptInputKind_Number = 0,
+  dotlottieDotLottieScriptInputKind_Boolean = 1,
+  dotlottieDotLottieScriptInputKind_Color = 2,
+  dotlottieDotLottieScriptInputKind_Choice = 3,
+  dotlottieDotLottieScriptInputKind_Text = 4,
+  dotlottieDotLottieScriptInputKind_Trigger = 5,
+  dotlottieDotLottieScriptInputKind_Numbers = 6,
+} dotlottieDotLottieScriptInputKind;
+
+/**
  * Opaque C-facing wrapper for StateMachineEngine.
  * Always present; inner is only populated with state-machines feature.
  * Load functions return null_mut() when state-machines is off, so C callers
@@ -118,6 +176,92 @@ typedef struct dotlottieDotLottieStateMachine dotlottieDotLottieStateMachine;
 typedef struct dotlottiePlayer dotlottiePlayer;
 
 typedef struct dotlottieRgba dotlottieRgba;
+
+/**
+ * One thing that happened, for `dotlottie_script_device_event`. What a kind has no use for is
+ * ignored. Places and distances are in pixels of the canvas.
+ */
+typedef struct dotlottieDotLottieInputEvent {
+  /**
+   * A `DotLottieInputKind`.
+   */
+  uint8_t kind;
+  /**
+   * Bits: 1 shift, 2 control, 4 alt, 8 meta, 16 the key repeats.
+   */
+  uint8_t modifiers;
+  /**
+   * 0 is the mouse. Any other number is a finger, from when it is put down until it
+   * is lifted.
+   */
+  uint16_t pointer;
+  /**
+   * Of a pointer the button: 0 left or a finger, 1 middle, 2 right. Of a key its
+   * number on the USB keyboard page, and of a text the Unicode character.
+   */
+  uint32_t code;
+  float x;
+  float y;
+  /**
+   * How far it moved, or was scrolled.
+   */
+  float dx;
+  float dy;
+  /**
+   * 0 to 1.
+   */
+  float pressure;
+  /**
+   * How many seconds before the next `dotlottie_tick` it happened, or 0.
+   */
+  float age;
+} dotlottieDotLottieInputEvent;
+
+/**
+ * Characters in UTF-8, without a null terminator.
+ */
+typedef struct dotlottieDotLottieScriptText {
+  const char *data;
+  /**
+   * In bytes.
+   */
+  uintptr_t len;
+} dotlottieDotLottieScriptText;
+
+typedef struct dotlottieDotLottieScriptNumbers {
+  const float *data;
+  uintptr_t len;
+} dotlottieDotLottieScriptNumbers;
+
+typedef union dotlottieDotLottieScriptInputData {
+  float number;
+  bool boolean;
+  /**
+   * `0xRRGGBBAA`.
+   */
+  uint32_t color;
+  /**
+   * The `value` of one of the options.
+   */
+  uint32_t choice;
+  struct dotlottieDotLottieScriptText text;
+  /**
+   * How many times it is fired, or was.
+   */
+  uint32_t trigger;
+  struct dotlottieDotLottieScriptNumbers numbers;
+} dotlottieDotLottieScriptInputData;
+
+/**
+ * The value of an input of a script.
+ */
+typedef struct dotlottieDotLottieScriptInput {
+  /**
+   * A `DotLottieScriptInputKind`.
+   */
+  uint32_t kind;
+  union dotlottieDotLottieScriptInputData data;
+} dotlottieDotLottieScriptInput;
 
 /**
  * Loads bytes for an asset `src` the player cannot resolve itself.
@@ -347,7 +491,10 @@ enum dotlottieDotLottieResult dotlottie_load_animation(struct dotlottiePlayer *p
                                                        const char *animation_id);
 
 /**
- * Load a .lottie archive and its initial animation.
+ * Load a .lottie archive and what its manifest says starts with it: an animation, a
+ * script over it, or a script alone. That a script failed is not an error here:
+ * `dotlottie_get_script_error` has the reason. `dotlottie_set_autoplay_scripts` has none
+ * start.
  *
  * # Returns
  * - `DotLottieResult::Success` on success
@@ -361,6 +508,279 @@ enum dotlottieDotLottieResult dotlottie_load_animation(struct dotlottiePlayer *p
 enum dotlottieDotLottieResult dotlottie_load_dotlottie_data(struct dotlottiePlayer *ptr,
                                                             const char *file_data,
                                                             uintptr_t file_size);
+
+/**
+ * Start a script of the .lottie that is loaded, by its id. Its stage is as large as the
+ * manifest says, or else as the animation that is loaded. It takes the place of the
+ * script before it, and runs in each `dotlottie_tick` until other content is loaded. It
+ * goes on when `dotlottie_load_animation` loads another animation of the file.
+ *
+ * A render target must be set. If this fails, or a script is stopped later,
+ * `dotlottie_get_script_error` has the reason.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::ScriptNotFound` if the .lottie has no script with that id, or if
+ *   none is loaded
+ * - `DotLottieResult::InvalidScript` if it is no script this player can run, if its
+ *   stage has no size, or if its `init` failed
+ * - `DotLottieResult::SimdUnsupported` if it was built with SIMD and this player's
+ *   engine has none
+ * - `DotLottieResult::InsufficientCondition` if no render target is set
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` or the
+ *   `dotlottie` feature
+ */
+enum dotlottieDotLottieResult dotlottie_load_script(struct dotlottiePlayer *ptr,
+                                                    const char *script_id);
+
+/**
+ * Have the scripts of all players run their jobs on at most `count` threads, with the one that
+ * a player is on, and their workers on one less, but at least on one. Unless this is called it
+ * is as many as there are cores, up to 8.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if `count` is 0
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` feature
+ */
+enum dotlottieDotLottieResult dotlottie_set_script_threads(uint32_t count);
+
+/**
+ * Set whether a .lottie that is loaded from now on starts the script that its manifest
+ * says starts with it. It does unless told not to. `dotlottie_load_script` and
+ * `dotlottie_load_script_data` start one either way.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if the player pointer is NULL
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` or the
+ *   `dotlottie` feature
+ */
+enum dotlottieDotLottieResult dotlottie_set_autoplay_scripts(struct dotlottiePlayer *ptr,
+                                                             bool autoplay);
+
+/**
+ * Returns whether a .lottie starts its script when it is loaded.
+ *
+ * # Returns
+ * true if it does, false otherwise, if the pointer is invalid, or if built without the
+ * `script` or the `dotlottie` feature
+ */
+bool dotlottie_get_autoplay_scripts(struct dotlottiePlayer *ptr);
+
+/**
+ * Load a script, a WebAssembly module built against `wit/script.wit`, and run its
+ * `init`. What it composes is drawn over the animation, if one is loaded, on a stage
+ * of `width` by `height` that is laid out as an animation of that size is. It takes
+ * the place of the script before it, and runs in each `dotlottie_tick` until it is
+ * unloaded.
+ *
+ * A render target must be set. The data is not used after this returns. If this fails,
+ * or a script is stopped later, `dotlottie_get_script_error` has the reason.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidScript` if it is no script this player can run, if the
+ *   stage has no size, or if its `init` failed
+ * - `DotLottieResult::SimdUnsupported` if it was built with SIMD and this player's
+ *   engine has none
+ * - `DotLottieResult::InsufficientCondition` if no render target is set
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL or the size is 0
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` feature
+ */
+enum dotlottieDotLottieResult dotlottie_load_script_data(struct dotlottiePlayer *ptr,
+                                                         const uint8_t *data,
+                                                         uintptr_t size,
+                                                         float width,
+                                                         float height);
+
+/**
+ * Hand the script what happened since the last `dotlottie_tick`, for its next `update`:
+ * pointers, keys, text and scrolling, in order. It may be called any number of times
+ * between two ticks. Without a script that asks for input this does nothing.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `events`: The events, the oldest first. They are not used after this returns
+ * - `count`: How many there are
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL, or if an event is of no
+ *   kind there is or has a number that is not finite. The others are still handed over
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` feature
+ */
+enum dotlottieDotLottieResult dotlottie_script_device_event(struct dotlottiePlayer *ptr,
+                                                            const struct dotlottieDotLottieInputEvent *events,
+                                                            uintptr_t count);
+
+/**
+ * Set one of the inputs that the manifest lists for the script, or fire it. The script has
+ * it in its next `update`, which is in the next `dotlottie_tick`.
+ *
+ * Without a script it is kept for the next that starts, which has it from its start on: set
+ * what a script is to start with before the file is loaded, or before `dotlottie_load_script`.
+ * An input that the next one does not have is then ignored.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `id`: The input's id, null-terminated
+ * - `value`: What it is to be. It is copied
+ *
+ * # Example
+ * ```c
+ * DotLottieScriptInput value = { .kind = DotLottieScriptInputKind_Number, .data.number = 200 };
+ * dotlottie_set_script_input(player, "speed", &value);
+ * ```
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL, a number is not finite or a text
+ *   is not UTF-8. While a script runs, also if that has no such input or one of another kind,
+ *   if it is `readonly`, or if the texts and lists of all inputs come to more than 16 MiB
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` or `dotlottie` feature
+ */
+enum dotlottieDotLottieResult dotlottie_set_script_input(struct dotlottiePlayer *ptr,
+                                                         const char *id,
+                                                         const struct dotlottieDotLottieScriptInput *value);
+
+/**
+ * Get where an input of the script that runs is in its list, to set many of them each frame
+ * without having them looked up by their ids.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `id`: The input's id, null-terminated
+ * - `index`: Pointer to receive the index
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL, or if no script runs that has it
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` or `dotlottie` feature
+ */
+enum dotlottieDotLottieResult dotlottie_get_script_input_index(struct dotlottiePlayer *ptr,
+                                                               const char *id,
+                                                               uint32_t *index);
+
+/**
+ * The same as `dotlottie_set_script_input`, by the index of the input. It needs a script that
+ * runs.
+ */
+enum dotlottieDotLottieResult dotlottie_set_script_input_at(struct dotlottiePlayer *ptr,
+                                                            uint32_t index,
+                                                            const struct dotlottieDotLottieScriptInput *value);
+
+/**
+ * Get what an input of the script that runs is now, whoever set it. Of a trigger that is how
+ * often the script fired it since that was last polled.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `id`: The input's id, null-terminated
+ * - `value`: Pointer to receive it. A text or a list that it points to is there until an input
+ *   is set, the player ticks or the script ends
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL, or if no script runs that has it
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` or `dotlottie` feature
+ */
+enum dotlottieDotLottieResult dotlottie_get_script_input(struct dotlottiePlayer *ptr,
+                                                         const char *id,
+                                                         struct dotlottieDotLottieScriptInput *value);
+
+/**
+ * Poll for the next input that the script has set or fired. Call it after each
+ * `dotlottie_tick` until it returns 0.
+ *
+ * One that was set many times is there once, as it is by then. Triggers come last, so that all
+ * that was set along with them is known.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `id`: Pointer to receive the input's id, null-terminated, which is there until the script
+ *   ends
+ * - `value`: Pointer to receive what it is, or how often it was fired. A text or a list that it
+ *   points to is there until an input is set, the player ticks or the script ends
+ *
+ * # Returns
+ * 1 if there was one, 0 if there is none, or -1 if a pointer is NULL or if built without the
+ * `script` or `dotlottie` feature
+ */
+int32_t dotlottie_poll_script_input(struct dotlottiePlayer *ptr,
+                                    const char **id,
+                                    struct dotlottieDotLottieScriptInput *value);
+
+/**
+ * Get the next line that a script logged, for who builds it. Call this after each
+ * `dotlottie_tick`, and after a script is loaded, until there is none.
+ *
+ * The last 256 lines are kept, also when the script failed or was unloaded.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `line`: Pointer to receive the line, null-terminated, which is there until this is called
+ *   again or the player is destroyed
+ *
+ * # Returns
+ * 1 if there was one, 0 if there is none, or -1 if a pointer is NULL or if built without the
+ * `script` feature
+ */
+int32_t dotlottie_poll_script_log(struct dotlottiePlayer *ptr, const char **line);
+
+/**
+ * Have the scripts that are loaded from now on start their random numbers from `seed`, so as
+ * to have the same run again. Without this it is another number for each.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if the player pointer is NULL
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` feature
+ */
+enum dotlottieDotLottieResult dotlottie_set_script_seed(struct dotlottiePlayer *ptr, uint32_t seed);
+
+/**
+ * Stop the script, if there is one, and clear what it drew.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if the player pointer is NULL
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` feature
+ */
+enum dotlottieDotLottieResult dotlottie_unload_script(struct dotlottiePlayer *ptr);
+
+/**
+ * Returns whether there is a script, which draws in each `dotlottie_tick` also when no
+ * animation plays: go on calling that while there is. It is until it is unloaded, or is
+ * stopped as it fails.
+ *
+ * # Returns
+ * true if there is one, false otherwise, if the pointer is invalid, or if built without
+ * the `script` feature
+ */
+bool dotlottie_is_script_running(struct dotlottiePlayer *ptr);
+
+/**
+ * Why the last script was not loaded, or was stopped, for a developer to read. The
+ * animation plays on.
+ *
+ * # Parameters
+ * - `ptr`: Pointer to the Player instance
+ * - `buffer`: Buffer to store the reason, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
+ * - `size_out`: Pointer to receive the required buffer size (including null terminator)
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
+ * - `DotLottieResult::InvalidParameter` if nothing went wrong or player pointer is invalid
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `script` feature
+ */
+enum dotlottieDotLottieResult dotlottie_get_script_error(struct dotlottiePlayer *ptr,
+                                                         char *buffer,
+                                                         uintptr_t capacity,
+                                                         uintptr_t *size_out);
 
 /**
  * Set a resolver for assets outside the dotLottie container (remote URLs,
