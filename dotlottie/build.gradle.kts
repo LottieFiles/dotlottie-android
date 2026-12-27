@@ -35,6 +35,7 @@ dotlottieRust {
          "audio-flac",           // FLAC audio decoding
          "audio-ogg",            // OGG Vorbis audio decoding
          "audio-m4a",            // M4A/AAC audio decoding
+         "scripting",
      )
 
     // ─── Optional: build only specific CPU architectures ──────────────────────
@@ -46,7 +47,7 @@ dotlottieRust {
 }
 
 group = "com.lottiefiles"
-version = "0.19.0"
+version = "0.20.0-next.0"
 
 android {
     namespace = "com.lottiefiles.dotlottie.core"

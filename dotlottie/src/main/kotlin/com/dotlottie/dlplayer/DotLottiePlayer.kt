@@ -489,7 +489,7 @@ class DotLottiePlayer {
         if (isNull(key)) null else optString(key)
 
     fun manifest(): Manifest {
-        val jsonStr = JNI.nativeManifest(nativePtr) ?: return Manifest(
+        val jsonStr = JNI.nativeManifest(nativePtr)?.decodeToString() ?: return Manifest(
             activeAnimationId = null, animations = emptyList(), author = null,
             description = null, generator = null, initial = null, keywords = null,
             revision = null, themes = null, stateMachines = null, version = null,
@@ -774,6 +774,83 @@ class DotLottiePlayer {
     fun stateMachineLoad(id: String) = loadStateMachine(id)
     fun stateMachineLoadData(data: String) = loadStateMachineData(data)
 
+    fun setAutoplayScripts(autoplay: Boolean): Boolean =
+        JNI.nativeSetAutoplayScripts(nativePtr, autoplay) == 0
+
+    fun loadScript(id: String): Boolean {
+        forgetLastTick()
+        return JNI.nativeLoadScript(nativePtr, id.encodeToByteArray()) == 0
+    }
+
+    fun unloadScript(): Boolean = JNI.nativeUnloadScript(nativePtr) == 0
+
+    fun isScriptRunning(): Boolean = JNI.nativeIsScriptRunning(nativePtr)
+
+    fun scriptError(): String? = JNI.nativeGetScriptError(nativePtr)?.decodeToString()
+
+    fun scriptErrorCode(): DotLottieError? = DotLottieError.fromCode(JNI.nativeGetScriptErrorCode(nativePtr))
+
+    fun setScriptLimit(units: Int): Boolean = JNI.nativeSetScriptLimit(nativePtr, units) == 0
+
+    fun pollScriptLog(): String? = JNI.nativePollScriptLog(nativePtr)?.decodeToString()
+
+    fun scriptDeviceEvent(event: ScriptDeviceEvent, frameTimeNanos: Long): Boolean =
+        JNI.nativeScriptDeviceEvent(
+            nativePtr, event.kind, event.modifiers, event.pointer, event.code,
+            event.x, event.y, event.dx, event.dy, event.pressure,
+            maxOf(0L, frameTimeNanos - event.timeNanos) * NS_TO_SEC
+        ) == 0
+
+    fun setScriptInput(id: String, value: ScriptInputValue): Boolean {
+        val (kind, bits) = when (value) {
+            is ScriptInputValue.Number -> ScriptInputValue.NUMBER to value.value.toRawBits()
+            is ScriptInputValue.Bool -> ScriptInputValue.BOOLEAN to if (value.value) 1 else 0
+            is ScriptInputValue.Color -> ScriptInputValue.COLOR to argbToRgba(value.value)
+            is ScriptInputValue.Choice -> ScriptInputValue.CHOICE to value.value
+            is ScriptInputValue.Trigger -> ScriptInputValue.TRIGGER to value.times
+            is ScriptInputValue.Text -> ScriptInputValue.TEXT to 0
+            is ScriptInputValue.Numbers -> ScriptInputValue.NUMBERS to 0
+        }
+        return JNI.nativeSetScriptInput(
+            nativePtr, id.encodeToByteArray(), kind, bits,
+            (value as? ScriptInputValue.Text)?.value?.encodeToByteArray(),
+            (value as? ScriptInputValue.Numbers)?.value?.toFloatArray()
+        ) == 0
+    }
+
+    fun scriptInput(id: String): ScriptInputValue? {
+        val scalar = IntArray(2)
+        val parts = arrayOfNulls<Any>(2)
+        if (!JNI.nativeGetScriptInput(nativePtr, id.encodeToByteArray(), scalar, parts)) return null
+        return ScriptInputValue.of(scalar[0], scalar[1], parts[1])
+    }
+
+    internal fun listedScriptInputs(script: String?): Map<String, Boolean> {
+        val manifest = JNI.nativeManifest(nativePtr)?.let { JSONObject(it.decodeToString()) } ?: return emptyMap()
+        val id = script ?: manifest.optJSONObject("initial")?.optStringOrNull("script")
+        val scripts = manifest.optJSONArray("scripts") ?: return emptyMap()
+        val listed = (0 until scripts.length()).map(scripts::getJSONObject)
+        val inputs = listed.firstOrNull { it.optString("id") == id }?.optJSONArray("inputs") ?: return emptyMap()
+        return (0 until inputs.length()).map(inputs::getJSONObject)
+            .associate { it.getString("id") to it.optBoolean("readonly") }
+    }
+
+    fun pollScriptInput(): ScriptInputChange? {
+        if (!JNI.nativePollScriptInput(nativePtr, scriptScalar, scriptParts)) return null
+        val id = (scriptParts[0] as ByteArray).decodeToString()
+        val value = ScriptInputValue.of(scriptScalar[0], scriptScalar[1], scriptParts[1])
+        scriptParts.fill(null)
+        return value?.let { ScriptInputChange(id, it) }
+    }
+
+    private val scriptScalar = IntArray(2)
+    private val scriptParts = arrayOfNulls<Any>(2)
+
+    internal fun forgetLastTick() {
+        lastPlayerFrameTimeNanos = 0
+        lastStateMachineFrameTimeNanos = 0
+    }
+
     // ==================== Lifecycle ====================
 
     fun destroy() {
@@ -816,7 +893,7 @@ class DotLottiePlayer {
                         "count. Call DotLottiePlayer.setThreads() before creating the first player.",
                 )
             }
-            return DotLottiePlayer(config)
+            return DotLottiePlayer(config).apply { setAutoplayScripts(false) }
         }
 
         @Deprecated(
@@ -826,7 +903,7 @@ class DotLottiePlayer {
         )
         @JvmStatic
         fun withThreads(config: Config, threads: UInt): DotLottiePlayer {
-            return create(config, threads)
+            return create(config, threads).apply { setAutoplayScripts(true) }
         }
 
         @JvmStatic

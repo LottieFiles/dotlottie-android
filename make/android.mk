@@ -21,7 +21,7 @@ API_LEVEL ?= 21
 DOTLOTTIE_RS_ROOT ?= deps/dotlottie-rs/dotlottie-rs
 
 # Release profile for the engine build.
-export CARGO_PROFILE_RELEASE_OPT_LEVEL ?= 2
+export CARGO_PROFILE_RELEASE_OPT_LEVEL ?= 3
 export CARGO_PROFILE_RELEASE_LTO ?= fat
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS ?= 1
 export CARGO_PROFILE_RELEASE_PANIC ?= abort
@@ -34,11 +34,18 @@ MIN_NDK_VERSION = 28
 # tvg-simd builds ThorVG's NEON kernels for arm64-v8a and armeabi-v7a (picked at
 # runtime on armeabi-v7a, so a device without NEON keeps the scalar path). It
 # does nothing on x86 and x86_64.
-ANDROID_FEATURES ?= tvg-webp,tvg-png,tvg-jpg,tvg-ttf,tvg-otf,tvg-lottie-expressions,tvg-threads,tvg-simd,audio,audio-wav,audio-flac,audio-ogg,audio-m4a
+ANDROID_FEATURES ?= tvg-webp,tvg-png,tvg-jpg,tvg-ttf,tvg-otf,tvg-lottie-expressions,tvg-threads,tvg-simd,audio,audio-wav,audio-flac,audio-ogg,audio-m4a,scripting
 
 ifdef FEATURES
 	ANDROID_FEATURES = $(FEATURES)
 endif
+
+comma := ,
+empty :=
+space := $(empty) $(empty)
+ANDROID_FEATURES_32 = $(subst $(space),$(comma),$(filter-out scripting,$(subst $(comma),$(space),$(ANDROID_FEATURES))))
+
+ANDROID_PATH_ARGS ?= --remap-path-prefix=$(HOME)=home
 
 # Hardening flags for the C/C++ compiled by cargo build scripts (ThorVG, oboe).
 # cargo invokes the NDK clang directly, bypassing ndk-build/CMake, which are
@@ -135,7 +142,7 @@ endef
 $(foreach arch,aarch64 x86_64 x86 armv7,$(eval $(call aaudio_shim_rule,$(arch))))
 
 # Get version information
-CRATE_VERSION = $(shell grep -m 1 'version =' $(DOTLOTTIE_RS_ROOT)/Cargo.toml | grep -o '[0-9][0-9.]*')
+CRATE_VERSION = $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' $(DOTLOTTIE_RS_ROOT)/Cargo.toml)
 COMMIT_HASH := $(shell git -C $(DOTLOTTIE_RS_ROOT) rev-parse --short HEAD)
 
 # ============================================================================
@@ -211,7 +218,7 @@ android-aarch64: android-check-ndk $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_aarch64)/lib
 	CFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXSTDLIB="" \
-	CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_aarch64))" \
+	CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) $(ANDROID_PATH_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_aarch64))" \
 	cargo rustc \
 		--manifest-path $(DOTLOTTIE_RS_ROOT)/Cargo.toml \
 		--crate-type cdylib \
@@ -242,7 +249,7 @@ android-x86_64: android-check-ndk $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_x86_64)/libaa
 	CFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXSTDLIB="" \
-	CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_x86_64))" \
+	CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) $(ANDROID_PATH_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_x86_64))" \
 	cargo rustc \
 		--manifest-path $(DOTLOTTIE_RS_ROOT)/Cargo.toml \
 		--crate-type cdylib \
@@ -273,14 +280,14 @@ android-x86: android-check-ndk $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_x86)/libaaudio.a
 	CFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXSTDLIB="" \
-	CARGO_TARGET_I686_LINUX_ANDROID_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_x86))" \
+	CARGO_TARGET_I686_LINUX_ANDROID_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) $(ANDROID_PATH_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_x86))" \
 	cargo rustc \
 		--manifest-path $(DOTLOTTIE_RS_ROOT)/Cargo.toml \
 		--crate-type cdylib \
 		--target $(RUST_TARGET_x86) \
 		--release \
 		--no-default-features \
-		--features $(ANDROID_DEFAULT_FEATURES),$(ANDROID_FEATURES)
+		--features $(ANDROID_DEFAULT_FEATURES),$(ANDROID_FEATURES_32)
 	@mkdir -p $(ANDROID_RELEASE_DIR)/jniLibs/$(ANDROID_ABI_x86)
 	@cp $(DOTLOTTIE_RS_ROOT)/target/$(RUST_TARGET_x86)/release/$(ANDROID_LIB_NAME) \
 		$(ANDROID_RELEASE_DIR)/jniLibs/$(ANDROID_ABI_x86)/libdotlottie_player.so
@@ -304,14 +311,14 @@ android-armv7: android-check-ndk $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_armv7)/libaaud
 	CFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXFLAGS="$(ANDROID_HARDENING_FLAGS)" \
 	CXXSTDLIB="" \
-	CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_armv7))" \
+	CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="$(ANDROID_CXX_LINK_ARGS) $(ANDROID_PATH_ARGS) -L native=$(abspath $(AAUDIO_SHIM_DIR)/$(ANDROID_ABI_armv7))" \
 	cargo rustc \
 		--manifest-path $(DOTLOTTIE_RS_ROOT)/Cargo.toml \
 		--crate-type cdylib \
 		--target $(RUST_TARGET_armv7) \
 		--release \
 		--no-default-features \
-		--features $(ANDROID_DEFAULT_FEATURES),$(ANDROID_FEATURES)
+		--features $(ANDROID_DEFAULT_FEATURES),$(ANDROID_FEATURES_32)
 	@mkdir -p $(ANDROID_RELEASE_DIR)/jniLibs/$(ANDROID_ABI_armv7)
 	@cp $(DOTLOTTIE_RS_ROOT)/target/$(RUST_TARGET_armv7)/release/$(ANDROID_LIB_NAME) \
 		$(ANDROID_RELEASE_DIR)/jniLibs/$(ANDROID_ABI_armv7)/libdotlottie_player.so

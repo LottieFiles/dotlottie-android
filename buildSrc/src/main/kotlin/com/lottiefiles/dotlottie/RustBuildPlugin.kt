@@ -29,7 +29,8 @@ class RustBuildPlugin : Plugin<Project> {
                 "audio-wav",
                 "audio-flac",
                 "audio-ogg",
-                "audio-m4a"
+                "audio-m4a",
+                "scripting"
             )
         )
         extension.abis.convention(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))

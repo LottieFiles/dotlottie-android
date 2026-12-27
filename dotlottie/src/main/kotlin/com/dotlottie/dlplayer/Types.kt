@@ -176,7 +176,11 @@ enum class DotLottieError(val code: Int, val description: String) {
     BUFFER_TOO_SMALL(7, "The buffer is too small"),
     INVALID_ARCHIVE(8, "The data is not a readable .lottie file"),
     ANIMATION_NOT_FOUND(9, "The .lottie file has no animation with that id"),
-    INVALID_ANIMATION(10, "The animation is not valid Lottie JSON");
+    INVALID_ANIMATION(10, "The animation is not valid Lottie JSON"),
+    INVALID_SCRIPT(11, "The script is none that this player can run, or it failed"),
+    SIMD_UNSUPPORTED(12, "The script was built with SIMD, which this player does not have"),
+    SCRIPT_NOT_FOUND(13, "The .lottie file has no script with that id"),
+    SCRIPT_TIMEOUT(14, "The script computed for longer than it may");
 
     companion object {
         /** The error for a native result code, or null for success. */

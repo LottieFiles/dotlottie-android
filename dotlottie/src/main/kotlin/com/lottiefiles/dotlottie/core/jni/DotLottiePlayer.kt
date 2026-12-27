@@ -253,7 +253,7 @@ object DotLottiePlayer {
     // ==================== Manifest & Markers ====================
 
     @JvmStatic
-    external fun nativeManifest(ptr: Long): String?
+    external fun nativeManifest(ptr: Long): ByteArray?
 
     @JvmStatic
     external fun nativeMarkersCount(ptr: Long): Int
@@ -440,6 +440,49 @@ object DotLottiePlayer {
     /** Returns a flat array of `name, type` pairs. */
     @JvmStatic
     external fun nativeStateMachineGetInputs(smPtr: Long): Array<String?>?
+
+    @JvmStatic
+    external fun nativeSetAutoplayScripts(ptr: Long, autoplay: Boolean): Int
+
+    @JvmStatic
+    external fun nativeLoadScript(ptr: Long, id: ByteArray): Int
+
+    @JvmStatic
+    external fun nativeUnloadScript(ptr: Long): Int
+
+    @JvmStatic
+    external fun nativeIsScriptRunning(ptr: Long): Boolean
+
+    @JvmStatic
+    external fun nativeGetScriptError(ptr: Long): ByteArray?
+
+    @JvmStatic
+    external fun nativeGetScriptErrorCode(ptr: Long): Int
+
+    @JvmStatic
+    external fun nativeSetScriptLimit(ptr: Long, units: Int): Int
+
+    @JvmStatic
+    external fun nativePollScriptLog(ptr: Long): ByteArray?
+
+    @JvmStatic
+    external fun nativeScriptDeviceEvent(
+        ptr: Long, kind: Int, modifiers: Int, pointer: Int, code: Int,
+        x: Float, y: Float, dx: Float, dy: Float, pressure: Float, age: Float
+    ): Int
+
+    @JvmStatic
+    external fun nativeSetScriptInput(
+        ptr: Long, id: ByteArray, kind: Int, bits: Int, text: ByteArray?, numbers: FloatArray?
+    ): Int
+
+    @JvmStatic
+    external fun nativeGetScriptInput(
+        ptr: Long, id: ByteArray, scalar: IntArray, parts: Array<Any?>
+    ): Boolean
+
+    @JvmStatic
+    external fun nativePollScriptInput(ptr: Long, scalar: IntArray, parts: Array<Any?>): Boolean
 
     // ==================== HardwareBuffer FBO ====================
 

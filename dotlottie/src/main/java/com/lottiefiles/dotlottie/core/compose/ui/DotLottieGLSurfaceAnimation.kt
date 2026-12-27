@@ -64,9 +64,15 @@ internal fun DotLottieGLSurfaceAnimation(
             .build()
     }
 
+    val loadedRef = remember { arrayOfNulls<DotLottieSource>(1) }
+
     // Reload content when source changes
     LaunchedEffect(source) {
-        glWidgetRef[0]?.load(buildViewConfig())
+        val widget = glWidgetRef[0] ?: return@LaunchedEffect
+        if (loadedRef[0] != source) {
+            loadedRef[0] = source
+            widget.load(buildViewConfig())
+        }
     }
 
     // Sync reactive parameters
@@ -111,6 +117,7 @@ internal fun DotLottieGLSurfaceAnimation(
         factory = { ctx ->
             GLWidget(ctx).also { widget ->
                 glWidgetRef[0] = widget
+                widget.script = rController.script
 
                 // Add event listeners
                 eventListeners.forEach { widget.addEventListener(it) }
@@ -122,6 +129,7 @@ internal fun DotLottieGLSurfaceAnimation(
                 }
 
                 // Load content
+                loadedRef[0] = source
                 widget.load(buildViewConfig())
             }
         },

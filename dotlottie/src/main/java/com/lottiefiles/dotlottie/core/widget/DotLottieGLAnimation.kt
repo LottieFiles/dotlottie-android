@@ -9,6 +9,7 @@ import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.opengl.GLES30
 import android.util.AttributeSet
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.TextureView
 import androidx.annotation.ColorInt
@@ -36,6 +37,8 @@ import com.lottiefiles.dotlottie.core.util.DotLottieSource
 import com.lottiefiles.dotlottie.core.util.DotLottieUtils
 import com.lottiefiles.dotlottie.core.util.LayoutUtil
 import com.lottiefiles.dotlottie.core.util.POINTER_EVENT_NAMES
+import com.lottiefiles.dotlottie.core.script.DotLottieScript
+import com.lottiefiles.dotlottie.core.script.ScriptDevice
 import com.lottiefiles.dotlottie.core.util.SharedGlThread
 import com.lottiefiles.dotlottie.core.util.StateMachineEventListener
 import com.lottiefiles.dotlottie.core.util.dispatchPlayerEvent
@@ -46,7 +49,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 @ExperimentalDotLottieGLApi
@@ -93,6 +95,20 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     private var movedTooMuch: Boolean = false
     private val touchSlop: Float = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
+    var script = DotLottieScript()
+        internal set(value) {
+            field.disconnect(this)
+            field = value
+            connectScript()
+        }
+    private val runsScript get() = script.isRunning && script.isOf(this)
+    private val scriptDevice = ScriptDevice(context) { script.send(it) }
+
+    private var keptSurface: SurfaceTexture? = null
+    private var isDetaching = false
+
+    private var volume: Float? = null
+
     // XML attributes
     private var attrSrc: String = ""
     private var attrLoop: Boolean = false
@@ -130,7 +146,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         get() = dlPlayer?.isStopped() ?: false
 
     val isLoaded: Boolean
-        get() = dlPlayer?.isLoaded() ?: false
+        get() = runsScript || dlPlayer?.isLoaded() ?: false
 
     val totalFrames: Float
         get() = dlPlayer?.totalFrames() ?: 0f
@@ -169,6 +185,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         get() = dlPlayer?.activeAnimationId() ?: ""
 
     init {
+        connectScript()
         retrieveAttributes(attrs)
         isOpaque = false
         surfaceTextureListener = this
@@ -232,6 +249,13 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     // ==================== TextureView.SurfaceTextureListener ====================
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        keptSurface?.let {
+            keptSurface = null
+            setSurfaceTexture(it)
+            onSurfaceTextureSizeChanged(it, width, height)
+            sharedGl.requestRender()
+            return
+        }
         st.setDefaultBufferSize(width, height)
         sharedGl.handler.post {
             eglSurface = sharedGl.createWindowSurface(st)
@@ -307,6 +331,10 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     }
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        if (runsScript && !isDetaching) {
+            keptSurface = st
+            return false
+        }
         surfaceReady = false
         sharedGl.handler.post {
             sharedGl.unregisterOnGlThread(this)
@@ -330,7 +358,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         if (paused || !surfaceReady) return false
         if (dirtyFrame) return true
         val player = dlPlayer ?: return false
-        return player.isPlaying() || player.stateMachineIsActive
+        return player.isPlaying() || player.stateMachineIsActive || runsScript
     }
 
     override fun onRenderFrame(frameTimeNanos: Long) {
@@ -361,6 +389,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, renderFboId)
         GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
 
+        if (runsScript) script.beforeTick(player, frameTimeNanos)
         if (player.stateMachineIsActive) {
             player.stateMachineTick(frameTimeNanos)
         } else {
@@ -381,6 +410,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
 
         // Poll events and dispatch to listeners on the main thread
         pollAndDispatchEvents(player)
+        if (runsScript) script.poll(player)
     }
 
     // ==================== Player Management ====================
@@ -405,6 +435,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         dlPlayer = DotLottiePlayer.create(config, attrThreads)
         dlConfig = config
         initialized = true
+        volume?.let { dlPlayer?.setAudioVolume(it) }
 
         playerCreatedCallback?.invoke(dlPlayer!!, config)
     }
@@ -414,6 +445,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         dlPlayer?.destroy()
         dlPlayer = null
         initialized = false
+        script.end(this)
         stateMachineGestureListeners.clear()
     }
 
@@ -467,6 +499,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         if (surfaceWidth <= 0 || surfaceHeight <= 0) return
         if (renderFboId == 0) return
 
+        if (script.isOf(this)) script.prepare(player, isAgain = content === lastLoadedContent)
         lastLoadedContent = content
         sharedGl.makeCurrent(eglSurface)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, renderFboId)
@@ -489,6 +522,8 @@ class DotLottieGLAnimation @JvmOverloads constructor(
                 player.loadDotlottieData(content.data)
             }
         }
+        if (script.isOf(this)) script.onLoad(player)
+        if (runsScript && script.captureInput) post { takeFocus() }
 
         // Load state machine if configured
         val smId = dlConfig?.stateMachineId
@@ -551,9 +586,49 @@ class DotLottieGLAnimation @JvmOverloads constructor(
         }
     }
 
+    private fun connectScript() {
+        val connected = script
+        connected.connect(this) {
+            sharedGl.handler.post {
+                dlPlayer?.takeIf { connected === script }?.let {
+                    connected.answer(it)
+                    dirtyFrame = true
+                    sharedGl.requestRender()
+                }
+            }
+        }
+    }
+
+    private fun takeFocus() {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean =
+        (runsScript && scriptDevice.hover(event)) || super.onHoverEvent(event)
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        val isKnown = runsScript && scriptDevice.hover(event)
+        val isTaken = event.actionMasked != MotionEvent.ACTION_SCROLL || script.captureInput
+        return (isKnown && isTaken) || super.onGenericMotionEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        (runsScript && scriptDevice.key(event) && script.captureInput) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        (runsScript && scriptDevice.key(event) && script.captureInput) || super.onKeyUp(keyCode, event)
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) scriptDevice.blur()
+    }
+
     // ==================== Lifecycle ====================
 
     fun onResume() {
+        if (paused) sharedGl.handler.post { dlPlayer?.forgetLastTick() }
         paused = false
         if (surfaceReady) {
             sharedGl.requestRender()
@@ -718,6 +793,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
 
     fun setAudioVolume(volume: Float) {
         sharedGl.handler.post {
+            this.volume = volume
             dlPlayer?.setAudioVolume(volume)
         }
     }
@@ -776,6 +852,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     }
 
     fun destroy() {
+        script.disconnect(this)
         sharedGl.handler.post { destroyPlayerOnGlThread() }
     }
 
@@ -872,7 +949,6 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     // ==================== Event Listeners ====================
 
     fun addEventListener(listener: DotLottieEventListener) {
-        android.util.Log.d("DotLottie", "Adding event listener")
         if (!eventListeners.contains(listener)) {
             eventListeners.add(listener)
         }
@@ -1016,12 +1092,21 @@ class DotLottieGLAnimation @JvmOverloads constructor(
     // ==================== Touch Events ====================
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val isTold = runsScript
+        if (isTold) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && script.captureInput) {
+                takeFocus()
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            scriptDevice.touch(event)
+        }
+
         val player = dlPlayer
         if (player == null ||
             !player.stateMachineIsActive ||
             stateMachineGestureListeners.none { it in POINTER_EVENT_NAMES }
         ) {
-            return super.onTouchEvent(event)
+            return super.onTouchEvent(event) || isTold
         }
 
         val x = event.x
@@ -1063,11 +1148,19 @@ class DotLottieGLAnimation @JvmOverloads constructor(
 
     // ==================== View Lifecycle ====================
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isDetaching = false
+        if (script.isFree) connectScript()
+    }
+
     override fun onDetachedFromWindow() {
+        isDetaching = true
         super.onDetachedFromWindow()
         loadJob?.cancel()
-        coroutineScope.cancel()
         surfaceReady = false
+        val kept = keptSurface
+        keptSurface = null
         sharedGl.handler.post {
             sharedGl.unregisterOnGlThread(this)
             destroyPlayerOnGlThread()
@@ -1076,6 +1169,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
                 sharedGl.destroyWindowSurface(eglSurface)
                 eglSurface = EGL14.EGL_NO_SURFACE
             }
+            kept?.release()
         }
     }
 
