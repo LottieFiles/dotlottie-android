@@ -78,6 +78,7 @@ class DotLottieAnimation @JvmOverloads constructor(
     private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
 
     private val mDotLottieEventListener = mutableListOf<DotLottieEventListener>()
+    private val mStateMachineEventListeners = StateMachineEventListenerRegistry()
 
     private lateinit var attributes: DotLottieAttributes
 
@@ -465,7 +466,8 @@ class DotLottieAnimation @JvmOverloads constructor(
                         loopCount = config.loopCount
                     ),
                     threads = config.threads,
-                    assetResolver = config.assetResolver
+                    assetResolver = config.assetResolver,
+                    stateMachineListeners = mStateMachineEventListeners.snapshot()
                 )
 
                 mLottieDrawable?.callback = this@DotLottieAnimation
@@ -523,7 +525,8 @@ class DotLottieAnimation @JvmOverloads constructor(
                             animationId = attributes.animationId ?: "",
                             loopCount = attributes.loopCount
                         ),
-                        threads = attributes.threads
+                        threads = attributes.threads,
+                        stateMachineListeners = mStateMachineEventListeners.snapshot()
                     )
                     mLottieDrawable?.callback = this@DotLottieAnimation
 
@@ -704,11 +707,15 @@ class DotLottieAnimation @JvmOverloads constructor(
     }
 
     fun addStateMachineEventListener(listener: StateMachineEventListener) {
-        mLottieDrawable?.stateMachineAddEventListener(listener)
+        mStateMachineEventListeners.add(listener) {
+            mLottieDrawable?.stateMachineAddEventListener(it)
+        }
     }
 
     fun removeStateMachineEventListener(listener: StateMachineEventListener) {
-        mLottieDrawable?.stateMachineRemoveEventListener(listener)
+        mStateMachineEventListeners.remove(listener) {
+            mLottieDrawable?.stateMachineRemoveEventListener(it)
+        }
     }
 
     fun stateMachineSetNumericInput(key: String, value: Float): Boolean {
@@ -782,4 +789,28 @@ class DotLottieAnimation @JvmOverloads constructor(
          */
         const val INFINITE_LOOP = Int.MAX_VALUE
     }
+}
+
+internal class StateMachineEventListenerRegistry {
+    private val listeners = mutableListOf<StateMachineEventListener>()
+
+    fun add(
+        listener: StateMachineEventListener,
+        onAttach: ((StateMachineEventListener) -> Unit)? = null,
+    ) {
+        if (!listeners.contains(listener)) {
+            listeners.add(listener)
+            onAttach?.invoke(listener)
+        }
+    }
+
+    fun remove(
+        listener: StateMachineEventListener,
+        onDetach: ((StateMachineEventListener) -> Unit)? = null,
+    ) {
+        listeners.remove(listener)
+        onDetach?.invoke(listener)
+    }
+
+    fun snapshot(): MutableList<StateMachineEventListener> = listeners.toMutableList()
 }

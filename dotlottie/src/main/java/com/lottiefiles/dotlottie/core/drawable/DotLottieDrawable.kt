@@ -49,13 +49,13 @@ class DotLottieDrawable(
     private val dotLottieEventListener: MutableList<DotLottieEventListener>,
     private var config: Config,
     private val threads: UInt? = null,
-    private val assetResolver: AssetResolver? = null
+    private val assetResolver: AssetResolver? = null,
+    private val stateMachineListeners: MutableList<StateMachineEventListener> = mutableListOf()
 ) : Drawable(), Animatable {
 
     private var bitmapBuffer: Bitmap? = null
     private var dlPlayer: DotLottiePlayer? = null
     private val drawPaint = Paint()
-    private var stateMachineListeners: MutableList<StateMachineEventListener> = mutableListOf()
     private var stateMachineGestureListeners: MutableList<String> = mutableListOf()
     private var stateMachineIsActive = false
 
