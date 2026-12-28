@@ -36,3 +36,18 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_KEY_ID }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
+
+      # The upload succeeds before Central validates it, so check that the version really came out.
+      - name: Wait for the release on Maven Central
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' dotlottie/build.gradle.kts)"
+          pom="https://repo1.maven.org/maven2/com/lottiefiles/dotlottie-android/$version/dotlottie-android-$version.pom"
+          for _ in $(seq 60); do
+            if curl -sfo /dev/null "$pom"; then
+              echo "dotlottie-android $version is on Maven Central"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::dotlottie-android $version did not reach Maven Central. See https://central.sonatype.com/publishing/deployments"
+          exit 1
