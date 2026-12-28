@@ -152,7 +152,7 @@ mavenPublishing {
     val hasSigningKey = providers.gradleProperty("signingInMemoryKey").isPresent ||
         providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKey").isPresent
     if (hasSigningKey) {
-        publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL, automaticRelease = false)
+        publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL, automaticRelease = true)
         signAllPublications()
     }
 }
