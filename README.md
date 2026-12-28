@@ -64,7 +64,7 @@ repositories {
 
 ```kotlin
 dependencies {
-    implementation("com.lottiefiles:dotlottie-android:0.19.0")
+    implementation("com.lottiefiles:dotlottie-android:0.19.1")
 }
 ```
 
@@ -78,7 +78,7 @@ repositories {
 
 ```kotlin
 dependencies {
-    implementation("com.github.LottieFiles:dotlottie-android:0.19.0")
+    implementation("com.github.LottieFiles:dotlottie-android:0.19.1")
 }
 ```
 
