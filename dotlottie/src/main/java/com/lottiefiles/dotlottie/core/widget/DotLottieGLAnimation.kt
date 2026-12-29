@@ -514,6 +514,7 @@ class DotLottieGLAnimation @JvmOverloads constructor(
                         // No surface will ever be created, so pending content would never load.
                         post { eventListeners.forEach { it.onLoadError(initError) } }
                     } else if (surfaceReady && dlPlayer != null) {
+                        dlPlayer?.setConfig(config)
                         loadContentOnGlThread(content)
                     } else {
                         pendingContent = content
