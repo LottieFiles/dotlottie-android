@@ -106,6 +106,74 @@ class PlayerParityInstrumentedTest {
         assertEquals(overridden, player.getSlot("shape_color"))
     }
 
+    // themes.lottie is a red square with the themes "green" and "blue".
+    private fun loadThemedAnimation(themeId: String) {
+        player.destroy()
+        player = DotLottiePlayer(createDefaultConfig().apply { this.themeId = themeId })
+        val buffer = player.allocateBuffer(SIZE, SIZE)
+        assertTrue(player.setSwTarget(buffer, SIZE.toUInt(), SIZE.toUInt()))
+        assertTrue(player.loadDotlottieData(readTestAsset("themes.lottie")))
+    }
+
+    private fun shownColor() = pixelsAt(player.bufferPtr()).get(SIZE * SIZE / 2 + SIZE / 2)
+
+    @Test
+    fun loadDrawsTheThemeOfTheConfig() {
+        loadThemedAnimation(themeId = "green")
+
+        assertEquals("green", player.activeThemeId())
+        assertEquals(GREEN, shownColor())
+
+        assertTrue(player.setTheme("blue"))
+        assertTrue(player.loadDotlottieData(readTestAsset("themes.lottie")))
+        assertEquals("green", player.activeThemeId())
+        assertEquals(GREEN, shownColor())
+    }
+
+    @Test
+    fun loadKeepsTheAnimationWithoutAThemeInTheConfig() {
+        loadThemedAnimation(themeId = "")
+        assertEquals(RED, shownColor())
+
+        loadThemedAnimation(themeId = "missing")
+        assertEquals("", player.activeThemeId())
+        assertEquals(RED, shownColor())
+    }
+
+    @Test
+    fun changingTheConfigKeepsTheThemeAndSlotsSetSince() {
+        loadThemedAnimation(themeId = "green")
+        fun changeSpeed(speed: Float) = player.setConfig(player.config().apply { this.speed = speed })
+
+        assertTrue(player.setTheme("blue"))
+        changeSpeed(2f)
+        assertEquals("blue", player.activeThemeId())
+
+        assertTrue(player.setSlot("fill", """{"a":0,"k":[1,1,0]}"""))
+        val overridden = player.getSlot("fill")
+        changeSpeed(3f)
+        assertEquals(overridden, player.getSlot("fill"))
+
+        assertTrue(player.resetTheme())
+        changeSpeed(4f)
+        assertEquals("", player.activeThemeId())
+        assertEquals(4f, player.config().speed)
+    }
+
+    @Test
+    fun changingTheThemeOfTheConfigAppliesIt() {
+        loadThemedAnimation(themeId = "green")
+
+        val config = player.config()
+        config.themeId = "blue"
+        player.setConfig(config)
+        assertEquals("blue", player.activeThemeId())
+
+        config.themeId = ""
+        player.setConfig(config)
+        assertEquals("", player.activeThemeId())
+    }
+
     @Test
     fun bezierPathSlot() {
         loadBezierAnimation()
@@ -331,6 +399,10 @@ class PlayerParityInstrumentedTest {
 
     private companion object {
         const val SIZE = 128
+
+        // ABGR
+        const val RED = 0xFF0000FF.toInt()
+        const val GREEN = 0xFF00FF00.toInt()
 
         const val STATE_MACHINE = """
             {

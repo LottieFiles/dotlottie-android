@@ -59,6 +59,8 @@ internal fun DotLottieGLSurfaceAnimation(
             .playMode(playMode)
             .useFrameInterpolation(useFrameInterpolation)
             .marker(marker ?: "")
+            .layout(layout.fit, Pair(layout.align[0], layout.align[1]))
+            .themeId(themeId ?: "")
             .loopCount(loopCount)
             .stateMachineId(stateMachineId ?: "")
             .build()

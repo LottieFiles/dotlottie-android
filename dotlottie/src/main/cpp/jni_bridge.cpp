@@ -30,8 +30,7 @@ static jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint mode,
                                        jint backgroundColor,
                                        jboolean hasSegment, jfloat segmentStart,
                                        jfloat segmentEnd, jstring marker,
-                                       jint fit, jfloat alignX, jfloat alignY,
-                                       jstring themeId);
+                                       jint fit, jfloat alignX, jfloat alignY);
 static jint nativeApplyConfig(JNIEnv *env, jclass, jlong ptr, jint mode,
                               jfloat speed, jboolean loop, jint loopCount,
                               jboolean autoplay,
@@ -39,7 +38,7 @@ static jint nativeApplyConfig(JNIEnv *env, jclass, jlong ptr, jint mode,
                               jint backgroundColor, jboolean hasSegment,
                               jfloat segmentStart, jfloat segmentEnd,
                               jstring marker, jint fit, jfloat alignX,
-                              jfloat alignY, jstring themeId);
+                              jfloat alignY);
 static jint nativeDestroy(JNIEnv *env, jclass, jlong ptr);
 
 // Loading
@@ -298,7 +297,7 @@ static void applyConfigToPlayer(JNIEnv *env,
                                 jint backgroundColor, jboolean hasSegment,
                                 jfloat segmentStart, jfloat segmentEnd,
                                 jstring marker, jint fit, jfloat alignX,
-                                jfloat alignY, jstring themeId) {
+                                jfloat alignY) {
   dotlottie_set_mode(player, static_cast<dotlottieMode>(mode));
   dotlottie_set_speed(player, speed);
   dotlottie_set_loop(player, loop == JNI_TRUE);
@@ -333,28 +332,6 @@ static void applyConfigToPlayer(JNIEnv *env,
   layout.align[0] = alignX;
   layout.align[1] = alignY;
   dotlottie_set_layout(player, layout);
-
-  // Setting or resetting a theme discards slot overrides and theme data, so
-  // only touch it when the requested theme differs from the active one.
-  std::string requestedTheme;
-  if (themeId != nullptr) {
-    const char *cThemeId = env->GetStringUTFChars(themeId, nullptr);
-    requestedTheme = cThemeId;
-    env->ReleaseStringUTFChars(themeId, cThemeId);
-  }
-  std::string activeTheme;
-  readString(
-      [&](char *buf, uintptr_t cap, uintptr_t *size) {
-        return dotlottie_get_theme_id(player, buf, cap, size);
-      },
-      activeTheme);
-  if (requestedTheme != activeTheme) {
-    if (requestedTheme.empty()) {
-      dotlottie_reset_theme(player);
-    } else {
-      dotlottie_set_theme(player, requestedTheme.c_str());
-    }
-  }
 }
 
 jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint mode, jfloat speed,
@@ -364,13 +341,12 @@ jlong nativeNewPlayerWithConfig(JNIEnv *env, jclass, jint mode, jfloat speed,
                                 jint backgroundColor, jboolean hasSegment,
                                 jfloat segmentStart, jfloat segmentEnd,
                                 jstring marker, jint fit, jfloat alignX,
-                                jfloat alignY, jstring themeId) {
+                                jfloat alignY) {
   dotlottiePlayer *player = dotlottie_new_player();
   if (player != nullptr) {
     applyConfigToPlayer(env, player, mode, speed, loop, loopCount, autoplay,
                         useFrameInterpolation, backgroundColor, hasSegment,
-                        segmentStart, segmentEnd, marker, fit, alignX, alignY,
-                        themeId);
+                        segmentStart, segmentEnd, marker, fit, alignX, alignY);
   }
   return reinterpret_cast<jlong>(player);
 }
@@ -380,12 +356,11 @@ jint nativeApplyConfig(JNIEnv *env, jclass, jlong ptr, jint mode, jfloat speed,
                        jboolean useFrameInterpolation, jint backgroundColor,
                        jboolean hasSegment, jfloat segmentStart,
                        jfloat segmentEnd, jstring marker, jint fit,
-                       jfloat alignX, jfloat alignY, jstring themeId) {
+                       jfloat alignX, jfloat alignY) {
   auto *player = reinterpret_cast<dotlottiePlayer *>(ptr);
   applyConfigToPlayer(env, player, mode, speed, loop, loopCount, autoplay,
                       useFrameInterpolation, backgroundColor, hasSegment,
-                      segmentStart, segmentEnd, marker, fit, alignX, alignY,
-                      themeId);
+                      segmentStart, segmentEnd, marker, fit, alignX, alignY);
   return 0;
 }
 
@@ -1798,10 +1773,10 @@ static JNINativeMethod playerMethods[] = {
     {"nativeSetThreads", "(I)I", (void *)nativeSetThreads},
     {"nativeNewPlayer", "()J", (void *)nativeNewPlayer},
     {"nativeNewPlayerWithConfig",
-     "(IFZIZZIZFFLjava/lang/String;IFFLjava/lang/String;)J",
+     "(IFZIZZIZFFLjava/lang/String;IFF)J",
      (void *)nativeNewPlayerWithConfig},
     {"nativeApplyConfig",
-     "(JIFZIZZIZFFLjava/lang/String;IFFLjava/lang/String;)I",
+     "(JIFZIZZIZFFLjava/lang/String;IFF)I",
      (void *)nativeApplyConfig},
     {"nativeDestroy", "(J)I", (void *)nativeDestroy},
 
