@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,6 +57,13 @@ private val cleanupScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
  * single zero dimension (e.g. w x 0) would make Bitmap.createBitmap throw.
  */
 internal fun hasDrawableSize(width: UInt, height: UInt): Boolean = width > 0u && height > 0u
+
+internal fun controllerDimensions(controller: DotLottieController): Pair<StateFlow<UInt>, StateFlow<UInt>> =
+    controller.width to controller.height
+
+internal fun syncControllerSize(controller: DotLottieController, layoutSize: Size) {
+    controller.resize(layoutSize.width.toUInt(), layoutSize.height.toUInt())
+}
 
 @OptIn(InternalDotLottieApi::class, ExperimentalCoroutinesApi::class)
 @Composable
@@ -104,8 +112,9 @@ fun DotLottieAnimation(
     val drawDstRect = remember { android.graphics.RectF() }
     val choreographer = remember { Choreographer.getInstance() }
     val currentState by rController.currentState.collectAsState()
-    val _width by rController.height.collectAsState()
-    val _height by rController.width.collectAsState()
+    val (widthFlow, heightFlow) = remember(rController) { controllerDimensions(rController) }
+    val _width by widthFlow.collectAsState()
+    val _height by heightFlow.collectAsState()
     val frameUpdateRequested by rController.frameUpdateRequested.collectAsState()
     var layoutSize by remember { mutableStateOf<Size?>(null) }
     var animationData by remember { mutableStateOf<Result<DotLottieContent>?>(null) }
@@ -190,7 +199,7 @@ fun DotLottieAnimation(
             val height = layoutSize.height.toUInt()
             val width = layoutSize.width.toUInt()
             val isLoaded = dlPlayer.isLoaded()
-            rController.resize(height, width)
+            syncControllerSize(rController, layoutSize)
 
             // Coordinate with render loop to prevent concurrent access during buffer realloc
             renderMutex.withLock {
